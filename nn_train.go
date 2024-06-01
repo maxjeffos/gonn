@@ -5,9 +5,9 @@ import (
 )
 
 // func (nn *NeuralNetwork) Train(
-// 	trainImages [][]float32,
-// 	trainLabels [][]float32,
-// 	learningRate float32,
+// 	trainImages [][]float64,
+// 	trainLabels [][]float64,
+// 	learningRate float64,
 // 	epochs int,
 // ) {
 // 	for epoch := 0; epoch < epochs; epoch++ {
@@ -22,7 +22,7 @@ import (
 // 			pred := as[len(as)-1]
 
 // 			// Compute delta for the output layer
-// 			delta := make([]float32, len(pred))
+// 			delta := make([]float64, len(pred))
 // 			for j := range pred {
 // 				delta[j] = pred[j] - expected[j]
 // 			}
@@ -41,9 +41,9 @@ import (
 
 // 				// Compute delta for the next layer (if not the input layer)
 // 				if l > 0 {
-// 					newDelta := make([]float32, len(nn.Weights[l-1].data))
+// 					newDelta := make([]float64, len(nn.Weights[l-1].data))
 // 					for k := range newDelta { // Iterate over neurons in the previous layer
-// 						sum := float32(0.0)
+// 						sum := float64(0.0)
 // 						for j := range nn.Weights[l].data { // Iterate over neurons in the current layer
 // 							sum += nn.Weights[l].data[j][k] * grad[j] // W[l]_{jk} * \delta[l]_j
 // 						}
@@ -63,7 +63,7 @@ import (
 // 	}
 // }
 
-// func (nn *NeuralNetwork) Train(trainImages, trainLabels [][]float32, epochs int) {
+// func (nn *NeuralNetwork) Train(trainImages, trainLabels [][]float64, epochs int) {
 // 	for epoch := 0; epoch < epochs; epoch++ {
 // 		for i := range trainImages {
 // 			input := trainImages[i]
@@ -74,23 +74,23 @@ import (
 
 // 			// Compute output layer error
 // 			outputLayerIndex := len(nn.Layers) - 1
-// 			outputError := make([]float32, nn.Layers[outputLayerIndex].Size)
+// 			outputError := make([]float64, nn.Layers[outputLayerIndex].Size)
 // 			for j := range outputError {
 // 				outputError[j] = result.As[outputLayerIndex+1][j] - expected[j]
 // 			}
 
 // 			// Backpropagation
 // 			delta := outputError
-// 			gradWeights := make([][][]float32, len(nn.Weights))
-// 			gradBiases := make([][]float32, len(nn.Biases))
+// 			gradWeights := make([][][]float64, len(nn.Weights))
+// 			gradBiases := make([][]float64, len(nn.Biases))
 // 			for l := range nn.Weights {
-// 				gradWeights[l] = make([][]float32, nn.Weights[l].rows)
+// 				gradWeights[l] = make([][]float64, nn.Weights[l].rows)
 // 				for i := range nn.Weights[l].data {
-// 					gradWeights[l][i] = make([]float32, nn.Weights[l].cols)
+// 					gradWeights[l][i] = make([]float64, nn.Weights[l].cols)
 // 				}
 // 			}
 // 			for l := range nn.Biases {
-// 				gradBiases[l] = make([]float32, len(nn.Biases[l]))
+// 				gradBiases[l] = make([]float64, len(nn.Biases[l]))
 // 			}
 
 // 			for l := outputLayerIndex; l >= 0; l-- {
@@ -104,7 +104,7 @@ import (
 // 				}
 
 // 				if l > 0 {
-// 					prevDelta := make([]float32, nn.Layers[l-1].Size)
+// 					prevDelta := make([]float64, nn.Layers[l-1].Size)
 // 					for j := range prevDelta {
 // 						for k := range nn.Weights[l].data {
 // 							prevDelta[j] += nn.Weights[l].data[k][j] * delta[k]
@@ -124,8 +124,7 @@ import (
 // 	}
 // }
 
-
-func (nn *NeuralNetwork) Train(trainImages, trainLabels [][]float32, epochs int) {
+func (nn *NeuralNetwork) Train(trainImages, trainLabels [][]float64, epochs int) {
 	for epoch := 0; epoch < epochs; epoch++ {
 		nn.trainEpoch(trainImages, trainLabels)
 		fmt.Printf("Epoch %d complete\n", epoch+1)
@@ -135,7 +134,7 @@ func (nn *NeuralNetwork) Train(trainImages, trainLabels [][]float32, epochs int)
 	}
 }
 
-func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float32) {
+func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float64) {
 	for i := range trainImages {
 		input := trainImages[i]
 		expected := trainLabels[i]
@@ -145,23 +144,23 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float32) {
 
 		// Compute output layer error
 		outputLayerIndex := len(nn.Layers) - 1
-		outputError := make([]float32, nn.Layers[outputLayerIndex].Size)
+		outputError := make([]float64, nn.Layers[outputLayerIndex].Size)
 		for j := range outputError {
 			outputError[j] = result.As[outputLayerIndex+1][j] - expected[j]
 		}
 
 		// Backpropagation
 		delta := outputError
-		gradWeights := make([][][]float32, len(nn.Weights))
-		gradBiases := make([][]float32, len(nn.Biases))
+		gradWeights := make([][][]float64, len(nn.Weights))
+		gradBiases := make([][]float64, len(nn.Biases))
 		for l := range nn.Weights {
-			gradWeights[l] = make([][]float32, nn.Weights[l].rows)
+			gradWeights[l] = make([][]float64, nn.Weights[l].rows)
 			for i := range nn.Weights[l].data {
-				gradWeights[l][i] = make([]float32, nn.Weights[l].cols)
+				gradWeights[l][i] = make([]float64, nn.Weights[l].cols)
 			}
 		}
 		for l := range nn.Biases {
-			gradBiases[l] = make([]float32, len(nn.Biases[l]))
+			gradBiases[l] = make([]float64, len(nn.Biases[l]))
 		}
 
 		for l := outputLayerIndex; l >= 0; l-- {
@@ -175,7 +174,7 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float32) {
 			}
 
 			if l > 0 {
-				prevDelta := make([]float32, nn.Layers[l-1].Size)
+				prevDelta := make([]float64, nn.Layers[l-1].Size)
 				for j := range prevDelta {
 					for k := range nn.Weights[l].data {
 						prevDelta[j] += nn.Weights[l].data[k][j] * delta[k]

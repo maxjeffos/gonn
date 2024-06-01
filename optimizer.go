@@ -3,8 +3,8 @@ package gonn
 type Optimizer interface {
 	UpdateWeightsAndBiases(
 		weights []Matrix,
-		biases [][]float32,
-		weightsGrad [][][]float32,
-		biasesGrad [][]float32,
-	) ([]Matrix, [][]float32)
+		biases [][]float64,
+		weightsGrad [][][]float64,
+		biasesGrad [][]float64,
+	) ([]Matrix, [][]float64)
 }

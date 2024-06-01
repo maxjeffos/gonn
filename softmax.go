@@ -7,18 +7,18 @@ import (
 
 type Softmax struct{}
 
-// func (Softmax) Activate(z []float32) []float32 {
-// 	maxVal := float32(-math.MaxFloat32)
+// func (Softmax) Activate(z []float64) []float64 {
+// 	maxVal := float64(-math.Maxfloat64)
 // 	for _, v := range z {
 // 		if v > maxVal {
 // 			maxVal = v
 // 		}
 // 	}
 
-// 	exps := make([]float32, len(z))
-// 	sumExp := float32(0.0)
+// 	exps := make([]float64, len(z))
+// 	sumExp := float64(0.0)
 // 	for i, v := range z {
-// 		exps[i] = float32(math.Exp(float64(v - maxVal)))
+// 		exps[i] = float64(math.Exp(float64(v - maxVal)))
 // 		sumExp += exps[i]
 // 	}
 
@@ -29,24 +29,24 @@ type Softmax struct{}
 // 	return exps
 // }
 
-func (Softmax) Activate(z []float32) []float32 {
-	maxVal := float32(-math.MaxFloat32)
+func (Softmax) Activate(z []float64) []float64 {
+	maxVal := -math.MaxFloat32
 	for _, v := range z {
 		if v > maxVal {
 			maxVal = v
 		}
 	}
 
-	exps := make([]float32, len(z))
-	sumExp := float32(0.0)
+	exps := make([]float64, len(z))
+	sumExp := 0.0
 	for i, v := range z {
 		adjusted := v - maxVal
-		expVal := float32(math.Exp(float64(adjusted)))
+		expVal := math.Exp(adjusted)
 		exps[i] = expVal
 		sumExp += expVal
 
 		// fmt.Printf("z[%d]: %v, adjusted: %v, expVal: %v\n", i, v, adjusted, expVal)
-		if math.IsNaN(float64(adjusted)) {
+		if math.IsNaN(adjusted) {
 			fmt.Printf("z: %v\n", z)
 			panic("NaN in softmax")
 		}

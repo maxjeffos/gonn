@@ -15,7 +15,7 @@ type NeuralNetwork struct {
 	InputSize    int
 	Layers       []LayerInfo
 	Weights      []Matrix
-	Biases       [][]float32
+	Biases       [][]float64
 	MutOptimizer MutOptimizer
 	Optimizer    Optimizer
 	mu           sync.RWMutex
@@ -28,8 +28,8 @@ type LayerInfo struct {
 }
 
 type Coster interface {
-	Cost(yTrue, yPred []float32) float32
-	// CostDerivative(yTrue, yPred []float32) []float32
+	Cost(yTrue, yPred []float64) float64
+	// CostDerivative(yTrue, yPred []float64) []float64
 }
 
 // NewNeuralNetwork creates a new NeuralNetwork
@@ -56,7 +56,7 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 
 	// Allocate slices for weights and biases
 	nn.Weights = make([]Matrix, len(nn.Layers))
-	nn.Biases = make([][]float32, len(nn.Layers))
+	nn.Biases = make([][]float64, len(nn.Layers))
 
 	for l := 0; l < len(nn.Layers); l++ {
 		// Determine the size of the previous layer
@@ -69,48 +69,48 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 		rows := nn.Layers[l].Size
 		cols := previousSize
 		nn.Weights[l] = Matrix{
-			data: make([][]float32, rows),
+			data: make([][]float64, rows),
 			rows: rows,
 			cols: cols,
 		}
 		for i := range nn.Weights[l].data {
-			nn.Weights[l].data[i] = make([]float32, cols)
+			nn.Weights[l].data[i] = make([]float64, cols)
 			for j := range nn.Weights[l].data[i] {
 				// Xavier initialization: Weights are initialized to small random values
 				// scaled by the inverse of the square root of the number of neurons in the previous layer.
 				// This helps maintain the variance of activations and gradients, promoting stable training.
-				nn.Weights[l].data[i][j] = rand.Float32()*2/float32(previousSize) - 1/float32(previousSize)
+				nn.Weights[l].data[i][j] = rand.Float64()*2/float64(previousSize) - 1/float64(previousSize)
 			}
 		}
 
 		// Initialize bias vector for the current layer
-		nn.Biases[l] = make([]float32, nn.Layers[l].Size)
+		nn.Biases[l] = make([]float64, nn.Layers[l].Size)
 		if initBiases {
 			for i := range nn.Biases[l] {
-				nn.Biases[l][i] = rand.Float32() * 0.01 // Small random values
+				nn.Biases[l][i] = rand.Float64() * 0.01 // Small random values
 			}
 		}
 	}
 }
 
-func clipValue(v float32) float32 {
-	const maxFloat32 = 3.402823466e+38  // Maximum positive value for a float32
-	const minFloat32 = -3.402823466e+38 // Minimum negative value for a float32
+func clipValue(v float64) float64 {
+	const maxfloat64 = math.MaxFloat64  // Maximum positive value for a float64
+	const minfloat64 = -math.MaxFloat64 // Minimum negative value for a float64
 
-	if math.IsNaN(float64(v)) {
+	if math.IsNaN(v) {
 		return 0
 	}
-	if math.IsInf(float64(v), 1) {
-		return maxFloat32
+	if math.IsInf(v, 1) {
+		return maxfloat64
 	}
-	if math.IsInf(float64(v), -1) {
-		return minFloat32
+	if math.IsInf(v, -1) {
+		return minfloat64
 	}
 	return v
 }
 
 // Feed forward function
-// func (nn *NeuralNetwork) FeedForward(input []float32) []float32 {
+// func (nn *NeuralNetwork) FeedForward(input []float64) []float64 {
 // 	a := input
 // 	for l := range nn.Layers {
 // 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
@@ -119,7 +119,7 @@ func clipValue(v float32) float32 {
 // 	return a
 // }
 
-func (nn *NeuralNetwork) FeedForward(input []float32) []float32 {
+func (nn *NeuralNetwork) FeedForward(input []float64) []float64 {
 	a := input
 	for l := range nn.Layers {
 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
@@ -132,8 +132,8 @@ func (nn *NeuralNetwork) FeedForward(input []float32) []float32 {
 }
 
 // Compute the weighted input for a layer
-// func (nn *NeuralNetwork) computeZ(a []float32, weights Matrix, biases []float32) []float32 {
-// 	weightedInput := make([]float32, weights.rows)
+// func (nn *NeuralNetwork) computeZ(a []float64, weights Matrix, biases []float64) []float64 {
+// 	weightedInput := make([]float64, weights.rows)
 // 	for i := 0; i < weights.rows; i++ {
 // 		for j := 0; j < weights.cols; j++ {
 // 			weightedInput[i] += weights.data[i][j] * a[j]
@@ -143,8 +143,8 @@ func (nn *NeuralNetwork) FeedForward(input []float32) []float32 {
 // 	return weightedInput
 // }
 
-func (nn *NeuralNetwork) computeZ(a []float32, weights Matrix, biases []float32) []float32 {
-	weightedInput := make([]float32, weights.rows)
+func (nn *NeuralNetwork) computeZ(a []float64, weights Matrix, biases []float64) []float64 {
+	weightedInput := make([]float64, weights.rows)
 	for i := 0; i < weights.rows; i++ {
 		for j := 0; j < weights.cols; j++ {
 			weightedInput[i] += weights.data[i][j] * a[j]
@@ -163,14 +163,14 @@ func (nn *NeuralNetwork) isOutputLayer(l int) bool {
 }
 
 type ForwardResult struct {
-	Zs [][]float32
-	As [][]float32
+	Zs [][]float64
+	As [][]float64
 }
 
-// func (nn *NeuralNetwork) FeedForwardWithCapture(input []float32) ForwardResult {
+// func (nn *NeuralNetwork) FeedForwardWithCapture(input []float64) ForwardResult {
 // 	a := input
-// 	zs := make([][]float32, len(nn.Layers))
-// 	as := make([][]float32, len(nn.Layers)+1)
+// 	zs := make([][]float64, len(nn.Layers))
+// 	as := make([][]float64, len(nn.Layers)+1)
 // 	as[0] = input
 
 // 	for l := range nn.Layers {
@@ -183,10 +183,10 @@ type ForwardResult struct {
 // 	return ForwardResult{Zs: zs, As: as}
 // }
 
-func (nn *NeuralNetwork) FeedForwardWithCapture(input []float32) ForwardResult {
+func (nn *NeuralNetwork) FeedForwardWithCapture(input []float64) ForwardResult {
 	a := input
-	zs := make([][]float32, len(nn.Layers))
-	as := make([][]float32, len(nn.Layers)+1)
+	zs := make([][]float64, len(nn.Layers))
+	as := make([][]float64, len(nn.Layers)+1)
 	as[0] = input
 
 	for l := range nn.Layers {
@@ -202,17 +202,17 @@ func (nn *NeuralNetwork) FeedForwardWithCapture(input []float32) ForwardResult {
 	return ForwardResult{Zs: zs, As: as}
 }
 
-// func Train(inputs [][]float32, y [][]float32) error {
+// func Train(inputs [][]float64, y [][]float64) error {
 // 	return nil
 // }
 
 type TrainConfig struct {
 	BatchSize  int
 	Epocs      int
-	StopOnCost float32
+	StopOnCost float64
 }
 
-func UpdateWeights(weights *Matrix, learningRate float32, grad []float32, activations []float32) {
+func UpdateWeights(weights *Matrix, learningRate float64, grad []float64, activations []float64) {
 	for r := range weights.data { // Iterate over rows
 		for c := range weights.data[r] { // Iterate over columns within each row
 			weights.data[r][c] -= learningRate * grad[r] * activations[c]
@@ -220,12 +220,12 @@ func UpdateWeights(weights *Matrix, learningRate float32, grad []float32, activa
 	}
 }
 
-func (nn *NeuralNetwork) Cost(inputs, expected [][]float32) (float32, error) {
+func (nn *NeuralNetwork) Cost(inputs, expected [][]float64) (float64, error) {
 	if len(inputs) != len(expected) {
 		return 0, fmt.Errorf("inputs and expected arrays must have the same length")
 	}
 
-	var totalLoss float32
+	var totalLoss float64
 	for i := range inputs {
 		pred := nn.FeedForward(inputs[i])
 		loss, err := CrossEntropyLoss(pred, expected[i])
@@ -233,7 +233,7 @@ func (nn *NeuralNetwork) Cost(inputs, expected [][]float32) (float32, error) {
 			return 0, err
 		}
 		totalLoss += loss
-		if math.IsNaN(float64(totalLoss)) {
+		if math.IsNaN(totalLoss) {
 			fmt.Println("i:", i)
 			fmt.Println("inputs:", inputs[i])
 			fmt.Println("pred:", pred)
@@ -244,18 +244,17 @@ func (nn *NeuralNetwork) Cost(inputs, expected [][]float32) (float32, error) {
 		}
 	}
 
-	// res := totalLoss / float32(len(inputs))
+	// res := totalLoss / float64(len(inputs))
 	// if math.IsNaN(float64(res)) {
 	// 	fmt.Println("got NaN")
 	// 	fmt.Println(" - totalLoss:", totalLoss)
 	// 	fmt.Println(" - len(inputs):", len(inputs))
 	// }
 
-	return totalLoss / float32(len(inputs)), nil
+	return totalLoss / float64(len(inputs)), nil
 }
 
-
-// func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float32, epochs, batchSize int) {
+// func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float64, epochs, batchSize int) {
 // 	rand.Seed(42)
 
 // 	for epoch := 0; epoch < epochs; epoch++ {
@@ -276,7 +275,7 @@ func (nn *NeuralNetwork) Cost(inputs, expected [][]float32) (float32, error) {
 // 	}
 // }
 
-func shuffle(data, labels [][]float32) {
+func shuffle(data, labels [][]float64) {
 	rand.Seed(42)
 	for i := range data {
 		j := rand.Intn(i + 1)
@@ -285,7 +284,7 @@ func shuffle(data, labels [][]float32) {
 	}
 }
 
-func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float32, epochs, batchSize int) {
+func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float64, epochs, batchSize int) {
 	numCPUs := runtime.NumCPU()
 	semaphore := make(chan struct{}, numCPUs*2) // Limit to 2 times the number of CPUs
 
@@ -304,7 +303,7 @@ func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float32, e
 			miniBatchLabels := trainLabels[i:end]
 			wg.Add(1)
 			semaphore <- struct{}{} // Acquire a slot
-			go func(miniBatchImages, miniBatchLabels [][]float32) {
+			go func(miniBatchImages, miniBatchLabels [][]float64) {
 				defer wg.Done()
 				// fmt.Println("another go routine")
 				nn.trainEpoch(miniBatchImages, miniBatchLabels)

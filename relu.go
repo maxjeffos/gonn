@@ -2,8 +2,8 @@ package gonn
 
 type ReLU struct{}
 
-func (ReLU) Activate(z []float32) []float32 {
-	a := make([]float32, len(z))
+func (ReLU) Activate(z []float64) []float64 {
+	a := make([]float64, len(z))
 	for i, val := range z {
 		if val > 0 {
 			a[i] = val
@@ -12,10 +12,10 @@ func (ReLU) Activate(z []float32) []float32 {
 	return a
 }
 
-// reluDerivative computes the derivative of the ReLU function for a slice of float32s
-func (ReLU) Derivative(z []float32) []float32 {
+// reluDerivative computes the derivative of the ReLU function for a slice of float64s
+func (ReLU) Derivative(z []float64) []float64 {
 	// Create a new slice to hold the derivatives
-	derivatives := make([]float32, len(z))
+	derivatives := make([]float64, len(z))
 
 	// Compute the derivative for each element
 	for i, v := range z {

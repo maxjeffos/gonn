@@ -26,7 +26,7 @@ func main() {
 
 	fmt.Printf("Neural Network: %+v\n", nn)
 
-	x := make([]float32, 784)
+	x := make([]float64, 784)
 	fmt.Println("feed forward:")
 	a := nn.FeedForward(x)
 	fmt.Println(a)
@@ -80,7 +80,7 @@ func main() {
 	_ = doCost(nn, "test", testImages, testLabels)
 }
 
-func mustGetCost(nn *gonn.NeuralNetwork, inputs [][]float32, labels [][]float32) float32 {
+func mustGetCost(nn *gonn.NeuralNetwork, inputs [][]float64, labels [][]float64) float64 {
 	cost, err := nn.Cost(inputs, labels)
 	if err != nil {
 		log.Fatal("failed to compute cost: ", err)
@@ -88,13 +88,13 @@ func mustGetCost(nn *gonn.NeuralNetwork, inputs [][]float32, labels [][]float32)
 	return cost
 }
 
-func doCost(nn *gonn.NeuralNetwork, setName string, inputs [][]float32, labels [][]float32) float32 {
+func doCost(nn *gonn.NeuralNetwork, setName string, inputs [][]float64, labels [][]float64) float64 {
 	cost := mustGetCost(nn, inputs, labels)
 	fmt.Printf("Cost for %s set: %f\n", setName, cost)
 	return cost
 }
 
-func loadMNIST() (trainImages [][]float32, trainLabels [][]float32, testImages [][]float32, testLabels [][]float32, err error) {
+func loadMNIST() (trainImages [][]float64, trainLabels [][]float64, testImages [][]float64, testLabels [][]float64, err error) {
 	train, test, err := mnist.Load("../../data")
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -120,17 +120,17 @@ func loadMNIST() (trainImages [][]float32, trainLabels [][]float32, testImages [
 }
 
 // Normalize the image data to the range [0, 1]
-func normalize(image mnist.RawImage) []float32 {
-	normalized := make([]float32, len(image))
+func normalize(image mnist.RawImage) []float64 {
+	normalized := make([]float64, len(image))
 	for i, v := range image {
-		normalized[i] = float32(v) / 255.0
+		normalized[i] = float64(v) / 255.0
 	}
 	return normalized
 }
 
-// One-hot encode the labels using float32
-func oneHotEncode(label int, numClasses int) []float32 {
-	oneHot := make([]float32, numClasses)
+// One-hot encode the labels using float64
+func oneHotEncode(label int, numClasses int) []float64 {
+	oneHot := make([]float64, numClasses)
 	oneHot[label] = 1.0
 	return oneHot
 }
