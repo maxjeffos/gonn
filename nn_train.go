@@ -151,13 +151,10 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float64) {
 
 		// Backpropagation
 		delta := outputError
-		gradWeights := make([][][]float64, len(nn.Weights))
+		gradWeights := make([]*Matrix, len(nn.Weights))
 		gradBiases := make([][]float64, len(nn.Biases))
 		for l := range nn.Weights {
-			gradWeights[l] = make([][]float64, nn.Weights[l].rows)
-			for i := range nn.Weights[l].data {
-				gradWeights[l][i] = make([]float64, nn.Weights[l].cols)
-			}
+			gradWeights[l] = NewMatrix(nn.Weights[l].rows, nn.Weights[l].cols)
 		}
 		for l := range nn.Biases {
 			gradBiases[l] = make([]float64, len(nn.Biases[l]))
@@ -167,18 +164,21 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float64) {
 			for j := range gradBiases[l] {
 				gradBiases[l][j] = delta[j]
 			}
-			for j := range gradWeights[l] {
-				for k := range gradWeights[l][j] {
-					gradWeights[l][j][k] = delta[j] * result.As[l][k]
+			for j := 0; j < gradWeights[l].rows; j++ {
+				for k := 0; k < gradWeights[l].cols; k++ {
+					gradWeights[l].Set(j, k, delta[j]*result.As[l][k])
 				}
 			}
 
 			if l > 0 {
 				prevDelta := make([]float64, nn.Layers[l-1].Size)
+				weightsTransposed := nn.Weights[l].Transpose()
+				transposedVector, err := weightsTransposed.MultiplyVector(delta)
+				if err != nil {
+					panic(err) // Handle the error appropriately in production code
+				}
 				for j := range prevDelta {
-					for k := range nn.Weights[l].data {
-						prevDelta[j] += nn.Weights[l].data[k][j] * delta[k]
-					}
+					prevDelta[j] = transposedVector[j]
 				}
 				delta = prevDelta
 			}
@@ -201,3 +201,71 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float64) {
 		}
 	}
 }
+
+// func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float64) {
+// 	for i := range trainImages {
+// 		input := trainImages[i]
+// 		expected := trainLabels[i]
+
+// 		// Forward pass with capture
+// 		result := nn.FeedForwardWithCapture(input)
+
+// 		// Compute output layer error
+// 		outputLayerIndex := len(nn.Layers) - 1
+// 		outputError := make([]float64, nn.Layers[outputLayerIndex].Size)
+// 		for j := range outputError {
+// 			outputError[j] = result.As[outputLayerIndex+1][j] - expected[j]
+// 		}
+
+// 		// Backpropagation
+// 		delta := outputError
+// 		gradWeights := make([][][]float64, len(nn.Weights))
+// 		gradBiases := make([][]float64, len(nn.Biases))
+// 		for l := range nn.Weights {
+// 			gradWeights[l] = make([][]float64, nn.Weights[l].rows)
+// 			for i := range nn.Weights[l].data {
+// 				gradWeights[l][i] = make([]float64, nn.Weights[l].cols)
+// 			}
+// 		}
+// 		for l := range nn.Biases {
+// 			gradBiases[l] = make([]float64, len(nn.Biases[l]))
+// 		}
+
+// 		for l := outputLayerIndex; l >= 0; l-- {
+// 			for j := range gradBiases[l] {
+// 				gradBiases[l][j] = delta[j]
+// 			}
+// 			for j := range gradWeights[l] {
+// 				for k := range gradWeights[l][j] {
+// 					gradWeights[l][j][k] = delta[j] * result.As[l][k]
+// 				}
+// 			}
+
+// 			if l > 0 {
+// 				prevDelta := make([]float64, nn.Layers[l-1].Size)
+// 				for j := range prevDelta {
+// 					for k := range nn.Weights[l].data {
+// 						prevDelta[j] += nn.Weights[l].data[k][j] * delta[k]
+// 					}
+// 				}
+// 				delta = prevDelta
+// 			}
+// 		}
+
+// 		if nn.Optimizer != nil {
+// 			// Get new weights and biases using the optimizer
+// 			newWeights, newBiases := nn.Optimizer.UpdateWeightsAndBiases(nn.Weights, nn.Biases, gradWeights, gradBiases)
+
+// 			// Update the network's weights and biases with mutex protection
+// 			nn.mu.Lock() // I may not even need this now
+// 			nn.Weights = newWeights
+// 			nn.Biases = newBiases
+// 			nn.mu.Unlock()
+// 		} else if nn.MutOptimizer != nil {
+// 			// Update weights and biases using the optimizer
+// 			nn.mu.Lock()
+// 			nn.MutOptimizer.UpdateWeightsAndBiases(nn, gradWeights, gradBiases)
+// 			nn.mu.Unlock()
+// 		}
+// 	}
+// }

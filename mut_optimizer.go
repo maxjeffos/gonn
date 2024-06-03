@@ -6,7 +6,7 @@ package gonn
 // }
 
 type MutOptimizer interface {
-	UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad [][][]float64, biasesGrad [][]float64)
+	UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad []*Matrix, biasesGrad [][]float64)
 }
 
 type MutStandardOptimizer struct {
@@ -19,11 +19,11 @@ func NewMutStandardOptimizer(learningRate float64) *MutStandardOptimizer {
 	}
 }
 
-func (opt *MutStandardOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad [][][]float64, biasesGrad [][]float64) {
+func (opt *MutStandardOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad []*Matrix, biasesGrad [][]float64) {
 	for l := range nn.Weights {
-		for i := range nn.Weights[l].data {
-			for j := range nn.Weights[l].data[i] {
-				nn.Weights[l].data[i][j] -= opt.learningRate * weightsGrad[l][i][j]
+		for i := 0; i < nn.Weights[l].rows; i++ {
+			for j := 0; j < nn.Weights[l].cols; j++ {
+				nn.Weights[l].data.Set(i, j, nn.Weights[l].At(i, j)-opt.learningRate*weightsGrad[l].At(i, j))
 			}
 		}
 	}

@@ -5,15 +5,55 @@ import (
 	"log"
 
 	mnist "github.com/petar/GoMNIST"
+	"gonum.org/v1/gonum/blas/blas64"
+	// "gonum.org/v1/gonum/blas/gonum"
 
 	"github.com/maxjeffos/gonn"
+
+	"gonum.org/v1/gonum/mat"
+	"math/rand"
+	"time"
 )
 
+func PerfTest() {
+	const size = 4000 // Adjust this for larger matrices
+
+	// Print the BLAS implementation being used
+	fmt.Printf("In main, Using BLAS implementation: %T\n", blas64.Implementation())
+
+	// Create random matrices
+	dataA := make([]float64, size*size)
+	dataB := make([]float64, size*size)
+	for i := range dataA {
+		dataA[i] = rand.Float64()
+		dataB[i] = rand.Float64()
+	}
+	A := mat.NewDense(size, size, dataA)
+	B := mat.NewDense(size, size, dataB)
+
+	// Time the multiplication
+	start := time.Now()
+	var result mat.Dense
+	result.Mul(A, B)
+	elapsed := time.Since(start)
+	fmt.Println("Matrix multiplication time:", elapsed)
+}
+
 func main() {
+	PerfTest()
+
+	// blas64.Use(gonum.Implementation{})
+	// impl := blas64.Use(blas64.Implementation())
+	// fmt.Printf("Using BLAS implementation: %T\n", impl)
+
+	// Print the BLAS implementation being used
+	fmt.Printf("In main, Using BLAS implementation: %T\n", blas64.Implementation())
+
 	relu := gonn.ReLU{}
 
 	hiddenLayers := []gonn.LayerInfo{
-		{Size: 128, ActivationFunction: relu},
+		// {Size: 128, ActivationFunction: relu},
+		{Size: 1000, ActivationFunction: relu},
 		{Size: 64, ActivationFunction: relu},
 	}
 	outputLayer := gonn.LayerInfo{Size: 10, ActivationFunction: gonn.Softmax{}}
@@ -50,7 +90,7 @@ func main() {
 	_ = trainLabels // satisfy compiler
 	_ = testLabels  // satisfy compiler
 
-	numExamples := 5000
+	numExamples := 500
 	// for now, just use numExamples training examples
 	trainImages = trainImages[:numExamples]
 	trainLabels = trainLabels[:numExamples]

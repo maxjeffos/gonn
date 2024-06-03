@@ -11,3 +11,11 @@ func NewVector(size int) *Vector {
 		data: make([]float64, size),
 	}
 }
+
+func VectorAdd(a, b []float64) []float64 {
+	result := make([]float64, len(a))
+	for i := range a {
+		result[i] = a[i] + b[i]
+	}
+	return result
+}

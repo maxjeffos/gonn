@@ -14,7 +14,7 @@ type NeuralNetwork struct {
 	// InputSize is the size of (num neurons in) the input layer
 	InputSize    int
 	Layers       []LayerInfo
-	Weights      []Matrix
+	Weights      []*Matrix
 	Biases       [][]float64
 	MutOptimizer MutOptimizer
 	Optimizer    Optimizer
@@ -32,6 +32,7 @@ type Coster interface {
 	// CostDerivative(yTrue, yPred []float64) []float64
 }
 
+// NewNeuralNetwork creates a new NeuralNetwork
 // NewNeuralNetwork creates a new NeuralNetwork
 func NewNeuralNetwork(inputSize int, hiddenLayers []LayerInfo, outputLayer LayerInfo, initBiases bool) *NeuralNetwork {
 	nn := &NeuralNetwork{
@@ -55,7 +56,7 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 	rand.Seed(42)
 
 	// Allocate slices for weights and biases
-	nn.Weights = make([]Matrix, len(nn.Layers))
+	nn.Weights = make([]*Matrix, len(nn.Layers))
 	nn.Biases = make([][]float64, len(nn.Layers))
 
 	for l := 0; l < len(nn.Layers); l++ {
@@ -68,20 +69,16 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 		// Initialize weight matrix for the current layer
 		rows := nn.Layers[l].Size
 		cols := previousSize
-		nn.Weights[l] = Matrix{
-			data: make([][]float64, rows),
-			rows: rows,
-			cols: cols,
-		}
-		for i := range nn.Weights[l].data {
-			nn.Weights[l].data[i] = make([]float64, cols)
-			for j := range nn.Weights[l].data[i] {
+		weights := NewMatrix(rows, cols)
+		for i := 0; i < rows; i++ {
+			for j := 0; j < cols; j++ {
 				// Xavier initialization: Weights are initialized to small random values
 				// scaled by the inverse of the square root of the number of neurons in the previous layer.
 				// This helps maintain the variance of activations and gradients, promoting stable training.
-				nn.Weights[l].data[i][j] = rand.Float64()*2/float64(previousSize) - 1/float64(previousSize)
+				weights.Set(i, j, rand.Float64()*2/float64(previousSize)-1/float64(previousSize))
 			}
 		}
+		nn.Weights[l] = weights
 
 		// Initialize bias vector for the current layer
 		nn.Biases[l] = make([]float64, nn.Layers[l].Size)
@@ -92,6 +89,54 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 		}
 	}
 }
+
+// // Initialize weights and biases with Xavier initialization for weights
+// // and optional initialization for biases
+// func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
+// 	// Seed the random number generator to ensure different random values each run
+// 	// rand.Seed(time.Now().UnixNano())
+
+// 	// seed with fixed value for consistent experimenting
+// 	rand.Seed(42)
+
+// 	// Allocate slices for weights and biases
+// 	nn.Weights = make([]Matrix, len(nn.Layers))
+// 	nn.Biases = make([][]float64, len(nn.Layers))
+
+// 	for l := 0; l < len(nn.Layers); l++ {
+// 		// Determine the size of the previous layer
+// 		previousSize := nn.InputSize
+// 		if l > 0 {
+// 			previousSize = nn.Layers[l-1].Size
+// 		}
+
+// 		// Initialize weight matrix for the current layer
+// 		rows := nn.Layers[l].Size
+// 		cols := previousSize
+// 		nn.Weights[l] = Matrix{
+// 			data: make([][]float64, rows),
+// 			rows: rows,
+// 			cols: cols,
+// 		}
+// 		for i := range nn.Weights[l].data {
+// 			nn.Weights[l].data[i] = make([]float64, cols)
+// 			for j := range nn.Weights[l].data[i] {
+// 				// Xavier initialization: Weights are initialized to small random values
+// 				// scaled by the inverse of the square root of the number of neurons in the previous layer.
+// 				// This helps maintain the variance of activations and gradients, promoting stable training.
+// 				nn.Weights[l].data[i][j] = rand.Float64()*2/float64(previousSize) - 1/float64(previousSize)
+// 			}
+// 		}
+
+// 		// Initialize bias vector for the current layer
+// 		nn.Biases[l] = make([]float64, nn.Layers[l].Size)
+// 		if initBiases {
+// 			for i := range nn.Biases[l] {
+// 				nn.Biases[l][i] = rand.Float64() * 0.01 // Small random values
+// 			}
+// 		}
+// 	}
+// }
 
 func clipValue(v float64) float64 {
 	const maxfloat64 = math.MaxFloat64  // Maximum positive value for a float64
@@ -143,11 +188,11 @@ func (nn *NeuralNetwork) FeedForward(input []float64) []float64 {
 // 	return weightedInput
 // }
 
-func (nn *NeuralNetwork) computeZ(a []float64, weights Matrix, biases []float64) []float64 {
+func (nn *NeuralNetwork) computeZ(a []float64, weights *Matrix, biases []float64) []float64 {
 	weightedInput := make([]float64, weights.rows)
 	for i := 0; i < weights.rows; i++ {
 		for j := 0; j < weights.cols; j++ {
-			weightedInput[i] += weights.data[i][j] * a[j]
+			weightedInput[i] += weights.At(i, j) * a[j]
 		}
 		weightedInput[i] += biases[i]
 		weightedInput[i] = clipValue(weightedInput[i]) // Clip the weighted input value
@@ -210,14 +255,6 @@ type TrainConfig struct {
 	BatchSize  int
 	Epocs      int
 	StopOnCost float64
-}
-
-func UpdateWeights(weights *Matrix, learningRate float64, grad []float64, activations []float64) {
-	for r := range weights.data { // Iterate over rows
-		for c := range weights.data[r] { // Iterate over columns within each row
-			weights.data[r][c] -= learningRate * grad[r] * activations[c]
-		}
-	}
 }
 
 func (nn *NeuralNetwork) Cost(inputs, expected [][]float64) (float64, error) {
