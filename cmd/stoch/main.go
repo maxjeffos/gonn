@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	mnist "github.com/petar/GoMNIST"
+	"gonum.org/v1/gonum/mat"
 
 	"github.com/maxjeffos/gonn"
 )
@@ -26,12 +26,7 @@ func main() {
 
 	fmt.Printf("Neural Network: %+v\n", nn)
 
-	x := make([]float64, 784)
-	fmt.Println("feed forward:")
-	a := nn.FeedForward(x)
-	fmt.Println(a)
-
-	trainImages, trainLabels, testImages, testLabels, err := loadMNIST()
+	trainImages, trainLabels, testImages, testLabels, err := gonn.LoadMNIST()
 	if err != nil {
 		log.Fatalf("Failed to load MNIST data: %v", err)
 	}
@@ -80,7 +75,7 @@ func main() {
 	_ = doCost(nn, "test", testImages, testLabels)
 }
 
-func mustGetCost(nn *gonn.NeuralNetwork, inputs [][]float64, labels [][]float64) float64 {
+func mustGetCost(nn *gonn.NeuralNetwork, inputs, labels []*mat.VecDense) float64 {
 	cost, err := nn.Cost(inputs, labels)
 	if err != nil {
 		log.Fatal("failed to compute cost: ", err)
@@ -88,49 +83,49 @@ func mustGetCost(nn *gonn.NeuralNetwork, inputs [][]float64, labels [][]float64)
 	return cost
 }
 
-func doCost(nn *gonn.NeuralNetwork, setName string, inputs [][]float64, labels [][]float64) float64 {
+func doCost(nn *gonn.NeuralNetwork, setName string, inputs, labels []*mat.VecDense) float64 {
 	cost := mustGetCost(nn, inputs, labels)
 	fmt.Printf("Cost for %s set: %f\n", setName, cost)
 	return cost
 }
 
-func loadMNIST() (trainImages [][]float64, trainLabels [][]float64, testImages [][]float64, testLabels [][]float64, err error) {
-	train, test, err := mnist.Load("../../data")
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
+// func loadMNIST() (trainImages [][]float64, trainLabels [][]float64, testImages [][]float64, testLabels [][]float64, err error) {
+// 	train, test, err := mnist.Load("../../data")
+// 	if err != nil {
+// 		return nil, nil, nil, nil, err
+// 	}
 
-	// Prepare training images and labels
-	for i := 0; i < len(train.Images); i++ {
-		image := train.Images[i]
-		label := int(train.Labels[i])
-		trainImages = append(trainImages, normalize(image))
-		trainLabels = append(trainLabels, oneHotEncode(label, 10))
-	}
+// 	// Prepare training images and labels
+// 	for i := 0; i < len(train.Images); i++ {
+// 		image := train.Images[i]
+// 		label := int(train.Labels[i])
+// 		trainImages = append(trainImages, normalize(image))
+// 		trainLabels = append(trainLabels, oneHotEncode(label, 10))
+// 	}
 
-	// Prepare test images and labels
-	for i := 0; i < len(test.Images); i++ {
-		image := test.Images[i]
-		label := int(test.Labels[i])
-		testImages = append(testImages, normalize(image))
-		testLabels = append(testLabels, oneHotEncode(label, 10))
-	}
+// 	// Prepare test images and labels
+// 	for i := 0; i < len(test.Images); i++ {
+// 		image := test.Images[i]
+// 		label := int(test.Labels[i])
+// 		testImages = append(testImages, normalize(image))
+// 		testLabels = append(testLabels, oneHotEncode(label, 10))
+// 	}
 
-	return trainImages, trainLabels, testImages, testLabels, nil
-}
+// 	return trainImages, trainLabels, testImages, testLabels, nil
+// }
 
-// Normalize the image data to the range [0, 1]
-func normalize(image mnist.RawImage) []float64 {
-	normalized := make([]float64, len(image))
-	for i, v := range image {
-		normalized[i] = float64(v) / 255.0
-	}
-	return normalized
-}
+// // Normalize the image data to the range [0, 1]
+// func normalize(image mnist.RawImage) []float64 {
+// 	normalized := make([]float64, len(image))
+// 	for i, v := range image {
+// 		normalized[i] = float64(v) / 255.0
+// 	}
+// 	return normalized
+// }
 
-// One-hot encode the labels using float64
-func oneHotEncode(label int, numClasses int) []float64 {
-	oneHot := make([]float64, numClasses)
-	oneHot[label] = 1.0
-	return oneHot
-}
+// // One-hot encode the labels using float64
+// func oneHotEncode(label int, numClasses int) []float64 {
+// 	oneHot := make([]float64, numClasses)
+// 	oneHot[label] = 1.0
+// 	return oneHot
+// }

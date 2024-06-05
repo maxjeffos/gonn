@@ -2,6 +2,7 @@ package gonn
 
 import (
 	"fmt"
+	"gonum.org/v1/gonum/mat"
 	"math"
 )
 
@@ -29,25 +30,25 @@ type Softmax struct{}
 // 	return exps
 // }
 
-func (Softmax) Activate(z []float64) []float64 {
-	maxVal := -math.MaxFloat32
-	for _, v := range z {
+func (Softmax) Activate(z *mat.VecDense) *mat.VecDense {
+	maxVal := -math.MaxFloat64
+	for i := 0; i < z.Len(); i++ {
+		v := z.AtVec(i)
 		if v > maxVal {
 			maxVal = v
 		}
 	}
 
-	exps := make([]float64, len(z))
+	exps := mat.NewVecDense(z.Len(), nil)
 	sumExp := 0.0
-	for i, v := range z {
-		adjusted := v - maxVal
+	for i := 0; i < z.Len(); i++ {
+		adjusted := z.AtVec(i) - maxVal
 		expVal := math.Exp(adjusted)
-		exps[i] = expVal
+		exps.SetVec(i, expVal)
 		sumExp += expVal
 
-		// fmt.Printf("z[%d]: %v, adjusted: %v, expVal: %v\n", i, v, adjusted, expVal)
 		if math.IsNaN(adjusted) {
-			fmt.Printf("z: %v\n", z)
+			fmt.Printf("z: %v\n", z.RawVector().Data)
 			panic("NaN in softmax")
 		}
 	}
@@ -57,9 +58,8 @@ func (Softmax) Activate(z []float64) []float64 {
 		panic("div by zero")
 	}
 
-	for i := range exps {
-		exps[i] /= sumExp
-		// fmt.Printf("exps[%d]: %v\n", i, exps[i])
+	for i := 0; i < exps.Len(); i++ {
+		exps.SetVec(i, exps.AtVec(i)/sumExp)
 	}
 
 	return exps

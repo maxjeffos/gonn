@@ -1,9 +1,13 @@
 package gonn
 
+import (
+	"gonum.org/v1/gonum/mat"
+)
+
 type Activator interface {
-	Activate(z []float64) []float64
+	Activate(z *mat.VecDense) *mat.VecDense
 }
 
 type ActivationDifferentiator interface {
-	Derivative(z []float64) []float64
+	Derivative(z *mat.VecDense) *mat.VecDense
 }
