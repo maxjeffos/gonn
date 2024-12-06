@@ -206,6 +206,9 @@ func (nn *NeuralNetwork) Train(trainImages, trainLabels []*mat.VecDense, epochs 
 // 	}
 // }
 
+// trainEpoch applies the gradients immediately after each training example.
+// This method performs the forward pass, computes the gradients using backpropagation,
+// and updates the weights and biases for each training example individually.
 func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels []*mat.VecDense) {
 	// Allocate memory for gradients once
 	gradWeights := make([]*mat.Dense, len(nn.Weights))
@@ -246,7 +249,8 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels []*mat.VecDense) {
 			gradWeights[l].Outer(1, delta, result.As[l])
 
 			if l > 0 {
-				prevDelta := mat.NewVecDense(nn.Layers[l-1].Size, nil) // Allocate with correct size
+				// Allocate prevDelta with the correct size for the previous layer
+				prevDelta := mat.NewVecDense(nn.Layers[l-1].Size, nil)
 				weightsTransposed := nn.Weights[l].T()
 				prevDelta.MulVec(weightsTransposed, delta)
 				delta = prevDelta
@@ -271,70 +275,70 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels []*mat.VecDense) {
 	}
 }
 
-// func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float64) {
-// 	for i := range trainImages {
-// 		input := trainImages[i]
-// 		expected := trainLabels[i]
+// trainEpochBatch accumulates gradients over a mini-batch and applies them only once after averaging.
+// This method performs the forward pass, computes the gradients using backpropagation,
+// accumulates the gradients for each mini-batch, averages them, and then updates the weights and biases.
+func (nn *NeuralNetwork) trainEpochBatch(miniBatchImages, miniBatchLabels []*mat.VecDense) {
+	// Allocate memory for accumulated gradients
+	gradWeights := make([]*mat.Dense, len(nn.Weights))
+	gradBiases := make([]*mat.VecDense, len(nn.Biases))
+	for l := range nn.Weights {
+		gradWeights[l] = mat.NewDense(nn.Weights[l].RawMatrix().Rows, nn.Weights[l].RawMatrix().Cols, nil)
+	}
+	for l := range nn.Biases {
+		gradBiases[l] = mat.NewVecDense(nn.Biases[l].Len(), nil)
+	}
 
-// 		// Forward pass with capture
-// 		result := nn.FeedForwardWithCapture(input)
+	batchSize := float64(len(miniBatchImages))
 
-// 		// Compute output layer error
-// 		outputLayerIndex := len(nn.Layers) - 1
-// 		outputError := make([]float64, nn.Layers[outputLayerIndex].Size)
-// 		for j := range outputError {
-// 			outputError[j] = result.As[outputLayerIndex+1][j] - expected[j]
-// 		}
+	for i := range miniBatchImages {
+		input := miniBatchImages[i]
+		expected := miniBatchLabels[i]
 
-// 		// Backpropagation
-// 		delta := outputError
-// 		gradWeights := make([][][]float64, len(nn.Weights))
-// 		gradBiases := make([][]float64, len(nn.Biases))
-// 		for l := range nn.Weights {
-// 			gradWeights[l] = make([][]float64, nn.Weights[l].rows)
-// 			for i := range nn.Weights[l].data {
-// 				gradWeights[l][i] = make([]float64, nn.Weights[l].cols)
-// 			}
-// 		}
-// 		for l := range nn.Biases {
-// 			gradBiases[l] = make([]float64, len(nn.Biases[l]))
-// 		}
+		// Forward pass with capture
+		result := nn.FeedForwardWithCapture(input)
 
-// 		for l := outputLayerIndex; l >= 0; l-- {
-// 			for j := range gradBiases[l] {
-// 				gradBiases[l][j] = delta[j]
-// 			}
-// 			for j := range gradWeights[l] {
-// 				for k := range gradWeights[l][j] {
-// 					gradWeights[l][j][k] = delta[j] * result.As[l][k]
-// 				}
-// 			}
+		// Compute output layer error
+		outputLayerIndex := len(nn.Layers) - 1
+		outputError := mat.NewVecDense(nn.Layers[outputLayerIndex].Size, nil)
+		outputError.SubVec(result.As[outputLayerIndex+1], expected)
 
-// 			if l > 0 {
-// 				prevDelta := make([]float64, nn.Layers[l-1].Size)
-// 				for j := range prevDelta {
-// 					for k := range nn.Weights[l].data {
-// 						prevDelta[j] += nn.Weights[l].data[k][j] * delta[k]
-// 					}
-// 				}
-// 				delta = prevDelta
-// 			}
-// 		}
+		// Backpropagation
+		delta := outputError
 
-// 		if nn.Optimizer != nil {
-// 			// Get new weights and biases using the optimizer
-// 			newWeights, newBiases := nn.Optimizer.UpdateWeightsAndBiases(nn.Weights, nn.Biases, gradWeights, gradBiases)
+		for l := outputLayerIndex; l >= 0; l-- {
+			gradBiases[l].AddVec(gradBiases[l], delta)
 
-// 			// Update the network's weights and biases with mutex protection
-// 			nn.mu.Lock() // I may not even need this now
-// 			nn.Weights = newWeights
-// 			nn.Biases = newBiases
-// 			nn.mu.Unlock()
-// 		} else if nn.MutOptimizer != nil {
-// 			// Update weights and biases using the optimizer
-// 			nn.mu.Lock()
-// 			nn.MutOptimizer.UpdateWeightsAndBiases(nn, gradWeights, gradBiases)
-// 			nn.mu.Unlock()
-// 		}
-// 	}
-// }
+			tempGradWeights := mat.NewDense(nn.Weights[l].RawMatrix().Rows, nn.Weights[l].RawMatrix().Cols, nil)
+			tempGradWeights.Outer(1, delta, result.As[l])
+			gradWeights[l].Add(gradWeights[l], tempGradWeights)
+
+			if l > 0 {
+				prevDelta := mat.NewVecDense(nn.Layers[l-1].Size, nil)
+				weightsTransposed := nn.Weights[l].T()
+				prevDelta.MulVec(weightsTransposed, delta)
+				delta = prevDelta
+			}
+		}
+	}
+
+	// Average gradients by dividing by the batch size
+	for l := range gradWeights {
+		gradWeights[l].Scale(1/batchSize, gradWeights[l])
+	}
+	for l := range gradBiases {
+		gradBiases[l].ScaleVec(1/batchSize, gradBiases[l])
+	}
+
+	if nn.Optimizer != nil {
+		newWeights, newBiases := nn.Optimizer.UpdateWeightsAndBiases(nn.Weights, nn.Biases, gradWeights, gradBiases)
+		nn.mu.Lock()
+		nn.Weights = newWeights
+		nn.Biases = newBiases
+		nn.mu.Unlock()
+	} else if nn.MutOptimizer != nil {
+		nn.mu.Lock()
+		nn.MutOptimizer.UpdateWeightsAndBiases(nn, gradWeights, gradBiases)
+		nn.mu.Unlock()
+	}
+}

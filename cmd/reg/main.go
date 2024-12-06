@@ -8,10 +8,12 @@ import (
 	// "gonum.org/v1/gonum/blas/gonum"
 
 	"github.com/maxjeffos/gonn"
+	"github.com/maxjeffos/gonn/internal/cli"
 
-	"gonum.org/v1/gonum/mat"
 	"math/rand"
 	"time"
+
+	"gonum.org/v1/gonum/mat"
 )
 
 func PerfTest() {
@@ -87,7 +89,6 @@ func main() {
 	// for now, just use numExamples training examples
 	trainImages = trainImages[:numExamples]
 	trainLabels = trainLabels[:numExamples]
-
 	// for now, just use numExamples test examples
 	testImages = testImages[:numExamples]
 	testLabels = testLabels[:numExamples]
@@ -105,16 +106,16 @@ func main() {
 
 	// Calculate and show initial cost across training data
 	t := time.Now()
-	initTrainingSetCost := doCost(nn, "training", trainImages, trainLabels)
+	initTrainingSetCost := cli.DoCost(nn, "training", trainImages, trainLabels)
 	fmt.Printf("time do calculate cost on training set: %f s\n", time.Since(t).Seconds())
 	fmt.Println("initTrainingSetCost:", initTrainingSetCost)
 
-	initTestSetCost := doCost(nn, "test", testImages, testLabels)
+	initTestSetCost := cli.DoCost(nn, "test", testImages, testLabels)
 	fmt.Println("initTestSetCost:", initTestSetCost)
 
-	////////////
+	////////////////////////////////////
 	// Train the neural network
-	////////////
+	////////////////////////////////////
 	nn.Train(trainImages, trainLabels, numEpochs)
 
 	fmt.Println("training complete")
@@ -122,22 +123,8 @@ func main() {
 	fmt.Println("initTrainingSetCost was:", initTrainingSetCost)
 	fmt.Println("initTestSetCost was:", initTestSetCost)
 
-	_ = doCost(nn, "training", trainImages, trainLabels)
+	_ = cli.DoCost(nn, "training", trainImages, trainLabels)
 
 	// fmt.Println("len test set:", len(testImages))
-	_ = doCost(nn, "test", testImages, testLabels)
-}
-
-func mustGetCost(nn *gonn.NeuralNetwork, inputs, labels []*mat.VecDense) float64 {
-	cost, err := nn.Cost(inputs, labels)
-	if err != nil {
-		log.Fatal("failed to compute cost: ", err)
-	}
-	return cost
-}
-
-func doCost(nn *gonn.NeuralNetwork, setName string, inputs, labels []*mat.VecDense) float64 {
-	cost := mustGetCost(nn, inputs, labels)
-	fmt.Printf("Cost for %s set: %f\n", setName, cost)
-	return cost
+	_ = cli.DoCost(nn, "test", testImages, testLabels)
 }

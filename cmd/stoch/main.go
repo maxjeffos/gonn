@@ -3,10 +3,10 @@ package main
 import (
 	"fmt"
 	"log"
-
-	"gonum.org/v1/gonum/mat"
+	"time"
 
 	"github.com/maxjeffos/gonn"
+	"github.com/maxjeffos/gonn/internal/cli"
 )
 
 func main() {
@@ -24,8 +24,6 @@ func main() {
 		true,         // initialize biases
 	)
 
-	fmt.Printf("Neural Network: %+v\n", nn)
-
 	trainImages, trainLabels, testImages, testLabels, err := gonn.LoadMNIST()
 	if err != nil {
 		log.Fatalf("Failed to load MNIST data: %v", err)
@@ -36,96 +34,44 @@ func main() {
 	_ = trainLabels // satisfy compiler
 	_ = testLabels  // satisfy compiler
 
-	numExamples := 100
+	numExamples := 60000
 	// for now, just use numExamples training examples
-	// trainImages = trainImages[:numExamples]
-	// trainLabels = trainLabels[:numExamples]
-
-	// for now, just use numExamples test examples
-	testImages = testImages[:numExamples]
-	testLabels = testLabels[:numExamples]
+	trainImages = trainImages[:numExamples]
+	trainLabels = trainLabels[:numExamples]
+	// testImages = testImages[:numExamples]
+	// testLabels = testLabels[:numExamples]
 
 	// Initialize the Adam optimizer
+	// nn.MutOptimizer = gonn.NewMutStandardOptimizer(0.008)
 	// nn.Optimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
-	// nn.Optimizer = gonn.NewStandardOptimizer(0.001)
-	nn.MutOptimizer = gonn.NewMutStandardOptimizer(0.008)
+	// nn.Optimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.008, 0.9, 0.999, 1e-8)
+
+	// use a lower learning rate when using mini-batch (trainEpochBatch)
+	learningRate := 0.0004
+	nn.Optimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, learningRate, 0.9, 0.999, 1e-8)
 
 	// Calculate and show initial cost across training data
-	initTrainingSetCost := doCost(nn, "training", trainImages, trainLabels)
+	t := time.Now()
+	initTrainingSetCost := cli.DoCost(nn, "training", trainImages, trainLabels)
+	fmt.Printf("time do calculate cost on training set: %f s\n", time.Since(t).Seconds())
 	fmt.Println("initTrainingSetCost:", initTrainingSetCost)
 
-	initTestSetCost := doCost(nn, "test", testImages, testLabels)
+	initTestSetCost := cli.DoCost(nn, "test", testImages, testLabels)
 	fmt.Println("initTestSetCost:", initTestSetCost)
 
-	////////////
+	////////////////////////////////////
 	// Train the neural network
-	////////////
+	////////////////////////////////////
 	batchSize := 100
-	nn.TrainStochastic(trainImages, trainLabels, 100, batchSize)
-	// nn.Train(trainImages, trainLabels, 100)
+	numEpochs := 40
+	fmt.Printf("training using %d training examples, %d epochs, and a batchSize of %d, learning rate %f\n", numExamples, numEpochs, batchSize, learningRate)
+	nn.TrainStochastic(trainImages, trainLabels, numEpochs, batchSize, true)
 
 	fmt.Println("training complete")
 
 	fmt.Println("initTrainingSetCost was:", initTrainingSetCost)
 	fmt.Println("initTestSetCost was:", initTestSetCost)
 
-	_ = doCost(nn, "training", trainImages, trainLabels)
-
-	// fmt.Println("len test set:", len(testImages))
-	_ = doCost(nn, "test", testImages, testLabels)
+	_ = cli.DoCost(nn, "training", trainImages, trainLabels)
+	_ = cli.DoCost(nn, "test", testImages, testLabels)
 }
-
-func mustGetCost(nn *gonn.NeuralNetwork, inputs, labels []*mat.VecDense) float64 {
-	cost, err := nn.Cost(inputs, labels)
-	if err != nil {
-		log.Fatal("failed to compute cost: ", err)
-	}
-	return cost
-}
-
-func doCost(nn *gonn.NeuralNetwork, setName string, inputs, labels []*mat.VecDense) float64 {
-	cost := mustGetCost(nn, inputs, labels)
-	fmt.Printf("Cost for %s set: %f\n", setName, cost)
-	return cost
-}
-
-// func loadMNIST() (trainImages [][]float64, trainLabels [][]float64, testImages [][]float64, testLabels [][]float64, err error) {
-// 	train, test, err := mnist.Load("../../data")
-// 	if err != nil {
-// 		return nil, nil, nil, nil, err
-// 	}
-
-// 	// Prepare training images and labels
-// 	for i := 0; i < len(train.Images); i++ {
-// 		image := train.Images[i]
-// 		label := int(train.Labels[i])
-// 		trainImages = append(trainImages, normalize(image))
-// 		trainLabels = append(trainLabels, oneHotEncode(label, 10))
-// 	}
-
-// 	// Prepare test images and labels
-// 	for i := 0; i < len(test.Images); i++ {
-// 		image := test.Images[i]
-// 		label := int(test.Labels[i])
-// 		testImages = append(testImages, normalize(image))
-// 		testLabels = append(testLabels, oneHotEncode(label, 10))
-// 	}
-
-// 	return trainImages, trainLabels, testImages, testLabels, nil
-// }
-
-// // Normalize the image data to the range [0, 1]
-// func normalize(image mnist.RawImage) []float64 {
-// 	normalized := make([]float64, len(image))
-// 	for i, v := range image {
-// 		normalized[i] = float64(v) / 255.0
-// 	}
-// 	return normalized
-// }
-
-// // One-hot encode the labels using float64
-// func oneHotEncode(label int, numClasses int) []float64 {
-// 	oneHot := make([]float64, numClasses)
-// 	oneHot[label] = 1.0
-// 	return oneHot
-// }

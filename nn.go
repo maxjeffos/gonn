@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"time"
 
 	"gonum.org/v1/gonum/mat"
 	"runtime"
@@ -143,28 +144,6 @@ func clipValue(value float64) float64 {
 	return value
 }
 
-// Feed forward function
-// func (nn *NeuralNetwork) FeedForward(input []float64) []float64 {
-// 	a := input
-// 	for l := range nn.Layers {
-// 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
-// 		a = nn.Layers[l].ActivationFunction.Activate(z)
-// 	}
-// 	return a
-// }
-
-// func (nn *NeuralNetwork) FeedForward(input []float64) []float64 {
-// 	a := input
-// 	for l := range nn.Layers {
-// 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
-// 		a = nn.Layers[l].ActivationFunction.Activate(z)
-// 		for i := range a {
-// 			a[i] = clipValue(a[i]) // Clip the activation values
-// 		}
-// 	}
-// 	return a
-// }
-
 func (nn *NeuralNetwork) FeedForward(input *mat.VecDense) []*mat.VecDense {
 	activations := make([]*mat.VecDense, len(nn.Layers)+1)
 	activations[0] = input
@@ -215,32 +194,13 @@ func (nn *NeuralNetwork) computeZ(a *mat.VecDense, weights *mat.Dense, biases *m
 // }
 
 func (nn *NeuralNetwork) isOutputLayer(l int) bool {
-	if l == len(nn.Weights)-1 {
-		return true
-	}
-	return false
+	return l == len(nn.Weights)-1
 }
 
 type ForwardResult struct {
 	Zs []*mat.VecDense
 	As []*mat.VecDense
 }
-
-// func (nn *NeuralNetwork) FeedForwardWithCapture(input []float64) ForwardResult {
-// 	a := input
-// 	zs := make([][]float64, len(nn.Layers))
-// 	as := make([][]float64, len(nn.Layers)+1)
-// 	as[0] = input
-
-// 	for l := range nn.Layers {
-// 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
-// 		a = nn.Layers[l].ActivationFunction.Activate(z)
-// 		zs[l] = z
-// 		as[l+1] = a
-// 	}
-
-// 	return ForwardResult{Zs: zs, As: as}
-// }
 
 func (nn *NeuralNetwork) FeedForwardWithCapture(input *mat.VecDense) ForwardResult {
 	zs := make([]*mat.VecDense, len(nn.Layers))
@@ -260,66 +220,14 @@ func (nn *NeuralNetwork) FeedForwardWithCapture(input *mat.VecDense) ForwardResu
 	return ForwardResult{Zs: zs, As: as}
 }
 
-// func (nn *NeuralNetwork) FeedForwardWithCapture(input []float64) ForwardResult {
-// 	a := input
-// 	zs := make([][]float64, len(nn.Layers))
-// 	as := make([][]float64, len(nn.Layers)+1)
-// 	as[0] = input
-
-// 	for l := range nn.Layers {
-// 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
-// 		a = nn.Layers[l].ActivationFunction.Activate(z)
-// 		for i := range a {
-// 			a[i] = clipValue(a[i])
-// 		}
-// 		zs[l] = z
-// 		as[l+1] = a
-// 	}
-
-// 	return ForwardResult{Zs: zs, As: as}
-// }
-
 type TrainConfig struct {
 	BatchSize  int
 	Epocs      int
 	StopOnCost float64
 }
 
-// func (nn *NeuralNetwork) Cost(inputs, expected [][]float64) (float64, error) {
-// 	if len(inputs) != len(expected) {
-// 		return 0, fmt.Errorf("inputs and expected arrays must have the same length")
-// 	}
-
-// 	var totalLoss float64
-// 	for i := range inputs {
-// 		pred := nn.FeedForward(inputs[i])
-// 		loss, err := CrossEntropyLoss(pred, expected[i])
-// 		if err != nil {
-// 			return 0, err
-// 		}
-// 		totalLoss += loss
-// 		if math.IsNaN(totalLoss) {
-// 			fmt.Println("i:", i)
-// 			fmt.Println("inputs:", inputs[i])
-// 			fmt.Println("pred:", pred)
-// 			fmt.Println("expected:", expected[i])
-// 			fmt.Println("loss:", loss)
-// 			fmt.Println("totalLoss:", totalLoss)
-// 			panic("NaN")
-// 		}
-// 	}
-
-// 	// res := totalLoss / float64(len(inputs))
-// 	// if math.IsNaN(float64(res)) {
-// 	// 	fmt.Println("got NaN")
-// 	// 	fmt.Println(" - totalLoss:", totalLoss)
-// 	// 	fmt.Println(" - len(inputs):", len(inputs))
-// 	// }
-
-// 	return totalLoss / float64(len(inputs)), nil
-// }
-
-func (nn *NeuralNetwork) Cost(inputs []*mat.VecDense, expected []*mat.VecDense) (float64, error) {
+// Cost calculates the cross-entropy loss over the inputs and expected values.
+func (nn *NeuralNetwork) CostNoConcurrency(inputs []*mat.VecDense, expected []*mat.VecDense) (float64, error) {
 	if len(inputs) != len(expected) {
 		return 0, fmt.Errorf("inputs and expected arrays must have the same length")
 	}
@@ -346,6 +254,56 @@ func (nn *NeuralNetwork) Cost(inputs []*mat.VecDense, expected []*mat.VecDense) 
 	return totalLoss / float64(len(inputs)), nil
 }
 
+// Cost calculates the cross-entropy loss over the inputs and expected values.
+// Uses concurrency, one Goroutine per input up to max number of simultaneous Goroutines.
+func (nn *NeuralNetwork) Cost(inputs []*mat.VecDense, expected []*mat.VecDense) (float64, error) {
+	if len(inputs) != len(expected) {
+		return 0, fmt.Errorf("inputs and expected arrays must have the same length")
+	}
+
+	var totalLoss float64
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	numCPUs := runtime.NumCPU()
+	semaphore := make(chan struct{}, numCPUs*2) // Limit to 2 times the number of CPUs
+
+	for i := range inputs {
+		wg.Add(1)
+		semaphore <- struct{}{} // Acquire a slot
+
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-semaphore }() // Release the slot
+
+			pred := nn.FeedForward(inputs[i])
+			loss, err := CrossEntropyLoss(pred[len(pred)-1], expected[i])
+			if err != nil {
+				// Handle the error appropriately (e.g., log it, propagate it, etc.)
+				return
+			}
+
+			mu.Lock()
+			totalLoss += loss
+			mu.Unlock()
+
+			if math.IsNaN(totalLoss) {
+				fmt.Println("i:", i)
+				fmt.Println("inputs:", inputs[i])
+				fmt.Println("pred:", pred)
+				fmt.Println("expected:", expected[i])
+				fmt.Println("loss:", loss)
+				fmt.Println("totalLoss:", totalLoss)
+				panic("NaN")
+			}
+		}(i)
+	}
+
+	wg.Wait()
+
+	return totalLoss / float64(len(inputs)), nil
+}
+
 // func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float64, epochs, batchSize int) {
 // 	rand.Seed(42)
 
@@ -368,7 +326,8 @@ func (nn *NeuralNetwork) Cost(inputs []*mat.VecDense, expected []*mat.VecDense) 
 // }
 
 func shuffle(images, labels []*mat.VecDense) {
-	r := rand.New(rand.NewSource(42))
+	// r := rand.New(rand.NewSource(42))
+	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	for i := range images {
 		j := r.Intn(i + 1)
 		images[i], images[j] = images[j], images[i]
@@ -376,7 +335,7 @@ func shuffle(images, labels []*mat.VecDense) {
 	}
 }
 
-func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels []*mat.VecDense, epochs, batchSize int) {
+func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels []*mat.VecDense, epochs, batchSize int, useBatchMethod bool) {
 	numCPUs := runtime.NumCPU()
 	semaphore := make(chan struct{}, numCPUs*2) // Limit to 2 times the number of CPUs
 
@@ -397,12 +356,18 @@ func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels []*mat.VecDens
 			semaphore <- struct{}{} // Acquire a slot
 			go func(miniBatchImages, miniBatchLabels []*mat.VecDense) {
 				defer wg.Done()
-				nn.trainEpoch(miniBatchImages, miniBatchLabels)
+				if useBatchMethod {
+					nn.trainEpochBatch(miniBatchImages, miniBatchLabels)
+				} else {
+					nn.trainEpoch(miniBatchImages, miniBatchLabels)
+				}
 				<-semaphore // Release the slot
 			}(miniBatchImages, miniBatchLabels)
 		}
 		wg.Wait()
 
-		fmt.Printf("Epoch %d complete\n", epoch+1)
+		if epoch%5 == 0 {
+			fmt.Printf("Epoch %d complete\n", epoch+1)
+		}
 	}
 }
