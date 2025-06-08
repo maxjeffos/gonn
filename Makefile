@@ -1,3 +1,5 @@
+.PHONY: download-mnist test format
+
 # Makefile for downloading MNIST dataset
 
 DATA_DIR = data
@@ -23,7 +25,10 @@ $(TEST_IMAGES): | $(DATA_DIR)
 $(TEST_LABELS): | $(DATA_DIR)
 	curl -o $(TEST_LABELS) http://yann.lecun.com/exdb/mnist/t10k-labels-idx1-ubyte.gz
 
-format:
-	go fmt ./...
+test:
+	@echo "Running tests..."
+	go test -v ./...
 
-.PHONY: download-mnist format
+format:
+	@echo "Formatting all Go files..."
+	go fmt ./...
