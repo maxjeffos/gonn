@@ -124,7 +124,6 @@ import (
 // 	}
 // }
 
-
 func (nn *NeuralNetwork) Train(trainImages, trainLabels [][]float32, epochs int) {
 	for epoch := 0; epoch < epochs; epoch++ {
 		nn.trainEpoch(trainImages, trainLabels)

@@ -1,8 +1,8 @@
 package gonn
 
 import (
-	"sync"
 	"github.com/chewxy/math32"
+	"sync"
 )
 
 type AdamOptimizer struct {
@@ -111,75 +111,75 @@ func (opt *AdamOptimizer) NonConcurrentUpdateWeightsAndBiases(
 
 // concurrent
 func (opt *AdamOptimizer) UpdateWeightsAndBiases(
-    weights []Matrix, 
-    biases [][]float32, 
-    weightsGrad [][][]float32, 
-    biasesGrad [][]float32,
+	weights []Matrix,
+	biases [][]float32,
+	weightsGrad [][][]float32,
+	biasesGrad [][]float32,
 ) ([]Matrix, [][]float32) {
-    opt.t++
-    beta1T := math32.Pow(opt.beta1, float32(opt.t))
-    beta2T := math32.Pow(opt.beta2, float32(opt.t))
-    lrT := opt.learningRate * math32.Sqrt(1-beta2T) / (1 - beta1T)
+	opt.t++
+	beta1T := math32.Pow(opt.beta1, float32(opt.t))
+	beta2T := math32.Pow(opt.beta2, float32(opt.t))
+	lrT := opt.learningRate * math32.Sqrt(1-beta2T) / (1 - beta1T)
 
-    newWeights := make([]Matrix, len(weights))
-    newBiases := make([][]float32, len(biases))
+	newWeights := make([]Matrix, len(weights))
+	newBiases := make([][]float32, len(biases))
 
-    var wg sync.WaitGroup
+	var wg sync.WaitGroup
 
-    // Parallelize weight updates
-    for l := range weights {
-        wg.Add(1)
-        go func(l int) {
-            defer wg.Done()
-            newWeights[l] = Matrix{
-                data: make([][]float32, len(weights[l].data)),
-                rows: weights[l].rows,
-                cols: weights[l].cols,
-            }
-            for i := range weights[l].data {
-                newWeights[l].data[i] = make([]float32, len(weights[l].data[i]))
-                for j := range weights[l].data[i] {
-                    g := weightsGrad[l][i][j]
-                    m := opt.beta1*opt.mWeights[l][i][j] + (1-opt.beta1)*g
-                    v := opt.beta2*opt.vWeights[l][i][j] + (1-opt.beta2)*g*g
+	// Parallelize weight updates
+	for l := range weights {
+		wg.Add(1)
+		go func(l int) {
+			defer wg.Done()
+			newWeights[l] = Matrix{
+				data: make([][]float32, len(weights[l].data)),
+				rows: weights[l].rows,
+				cols: weights[l].cols,
+			}
+			for i := range weights[l].data {
+				newWeights[l].data[i] = make([]float32, len(weights[l].data[i]))
+				for j := range weights[l].data[i] {
+					g := weightsGrad[l][i][j]
+					m := opt.beta1*opt.mWeights[l][i][j] + (1-opt.beta1)*g
+					v := opt.beta2*opt.vWeights[l][i][j] + (1-opt.beta2)*g*g
 
-                    opt.mWeights[l][i][j] = m
-                    opt.vWeights[l][i][j] = v
+					opt.mWeights[l][i][j] = m
+					opt.vWeights[l][i][j] = v
 
-                    mHat := m / (1 - beta1T)
-                    vHat := v / (1 - beta2T)
+					mHat := m / (1 - beta1T)
+					vHat := v / (1 - beta2T)
 
-                    update := lrT * mHat / (math32.Sqrt(vHat) + opt.epsilon)
-                    newWeights[l].data[i][j] = weights[l].data[i][j] - update
-                }
-            }
-        }(l)
-    }
+					update := lrT * mHat / (math32.Sqrt(vHat) + opt.epsilon)
+					newWeights[l].data[i][j] = weights[l].data[i][j] - update
+				}
+			}
+		}(l)
+	}
 
-    // Parallelize bias updates
-    for l := range biases {
-        wg.Add(1)
-        go func(l int) {
-            defer wg.Done()
-            newBiases[l] = make([]float32, len(biases[l]))
-            for i := range biases[l] {
-                g := biasesGrad[l][i]
-                m := opt.beta1*opt.mBiases[l][i] + (1-opt.beta1)*g
-                v := opt.beta2*opt.vBiases[l][i] + (1-opt.beta2)*g*g
+	// Parallelize bias updates
+	for l := range biases {
+		wg.Add(1)
+		go func(l int) {
+			defer wg.Done()
+			newBiases[l] = make([]float32, len(biases[l]))
+			for i := range biases[l] {
+				g := biasesGrad[l][i]
+				m := opt.beta1*opt.mBiases[l][i] + (1-opt.beta1)*g
+				v := opt.beta2*opt.vBiases[l][i] + (1-opt.beta2)*g*g
 
-                opt.mBiases[l][i] = m
-                opt.vBiases[l][i] = v
+				opt.mBiases[l][i] = m
+				opt.vBiases[l][i] = v
 
-                mHat := m / (1 - beta1T)
-                vHat := v / (1 - beta2T)
+				mHat := m / (1 - beta1T)
+				vHat := v / (1 - beta2T)
 
-                update := lrT * mHat / (math32.Sqrt(vHat) + opt.epsilon)
-                newBiases[l][i] = biases[l][i] - update
-            }
-        }(l)
-    }
+				update := lrT * mHat / (math32.Sqrt(vHat) + opt.epsilon)
+				newBiases[l][i] = biases[l][i] - update
+			}
+		}(l)
+	}
 
-    wg.Wait()
+	wg.Wait()
 
-    return newWeights, newBiases
+	return newWeights, newBiases
 }
