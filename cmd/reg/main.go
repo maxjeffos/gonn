@@ -66,7 +66,6 @@ func main() {
 	// nn.MutOptimizer = gonn.NewMutAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
 	nn.Optimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
 
-
 	numEpochs := 8
 	// nn.Optimizer = gonn.NewStandardOptimizer(0.001)
 	// nn.Optimizer = gonn.NewStandardOptimizer(0.008)
