@@ -3,9 +3,7 @@ package gonn
 import (
 	"fmt"
 	"math"
-	"math/rand"
-
-	// "time"
+	"math/rand/v2"
 	"runtime"
 	"sync"
 )
@@ -48,13 +46,6 @@ func NewNeuralNetwork(inputSize int, hiddenLayers []LayerInfo, outputLayer Layer
 // Initialize weights and biases with Xavier initialization for weights
 // and optional initialization for biases
 func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
-	// Seed the random number generator to ensure different random values each run
-	// rand.Seed(time.Now().UnixNano())
-
-	// seed with fixed value for consistent experimenting
-	rand.Seed(42)
-
-	// Allocate slices for weights and biases
 	nn.Weights = make([]Matrix, len(nn.Layers))
 	nn.Biases = make([][]float32, len(nn.Layers))
 
@@ -254,7 +245,6 @@ func (nn *NeuralNetwork) Cost(inputs, expected [][]float32) (float32, error) {
 	return totalLoss / float32(len(inputs)), nil
 }
 
-
 // func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float32, epochs, batchSize int) {
 // 	rand.Seed(42)
 
@@ -277,9 +267,8 @@ func (nn *NeuralNetwork) Cost(inputs, expected [][]float32) (float32, error) {
 // }
 
 func shuffle(data, labels [][]float32) {
-	rand.Seed(42)
 	for i := range data {
-		j := rand.Intn(i + 1)
+		j := rand.IntN(i + 1)
 		data[i], data[j] = data[j], data[i]
 		labels[i], labels[j] = labels[j], labels[i]
 	}
