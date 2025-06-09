@@ -310,3 +310,82 @@ func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float32, e
 		// }
 	}
 }
+
+
+func (nn *NeuralNetwork) Train(trainImages, trainLabels [][]float32, epochs int) {
+	for epoch := 0; epoch < epochs; epoch++ {
+		nn.trainEpoch(trainImages, trainLabels)
+		fmt.Printf("Epoch %d complete\n", epoch+1)
+		// if epoch%10 == 0 {
+		// 	fmt.Printf("Epoch %d complete\n", epoch+1)
+		// }
+	}
+}
+
+func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float32) {
+	for i := range trainImages {
+		input := trainImages[i]
+		expected := trainLabels[i]
+
+		// Forward pass with capture
+		result := nn.FeedForwardWithCapture(input)
+
+		// Compute output layer error
+		outputLayerIndex := len(nn.Layers) - 1
+		outputError := make([]float32, nn.Layers[outputLayerIndex].Size)
+		for j := range outputError {
+			outputError[j] = result.As[outputLayerIndex+1][j] - expected[j]
+		}
+
+		// Backpropagation
+		delta := outputError
+		gradWeights := make([][][]float32, len(nn.Weights))
+		gradBiases := make([][]float32, len(nn.Biases))
+		for l := range nn.Weights {
+			gradWeights[l] = make([][]float32, nn.Weights[l].rows)
+			for i := range nn.Weights[l].data {
+				gradWeights[l][i] = make([]float32, nn.Weights[l].cols)
+			}
+		}
+		for l := range nn.Biases {
+			gradBiases[l] = make([]float32, len(nn.Biases[l]))
+		}
+
+		for l := outputLayerIndex; l >= 0; l-- {
+			for j := range gradBiases[l] {
+				gradBiases[l][j] = delta[j]
+			}
+			for j := range gradWeights[l] {
+				for k := range gradWeights[l][j] {
+					gradWeights[l][j][k] = delta[j] * result.As[l][k]
+				}
+			}
+
+			if l > 0 {
+				prevDelta := make([]float32, nn.Layers[l-1].Size)
+				for j := range prevDelta {
+					for k := range nn.Weights[l].data {
+						prevDelta[j] += nn.Weights[l].data[k][j] * delta[k]
+					}
+				}
+				delta = prevDelta
+			}
+		}
+
+		if nn.Optimizer != nil {
+			// Get new weights and biases using the optimizer
+			newWeights, newBiases := nn.Optimizer.UpdateWeightsAndBiases(nn.Weights, nn.Biases, gradWeights, gradBiases)
+
+			// Update the network's weights and biases with mutex protection
+			nn.mu.Lock() // I may not even need this now
+			nn.Weights = newWeights
+			nn.Biases = newBiases
+			nn.mu.Unlock()
+		} else if nn.MutOptimizer != nil {
+			// Update weights and biases using the optimizer
+			nn.mu.Lock()
+			nn.MutOptimizer.UpdateWeightsAndBiases(nn, gradWeights, gradBiases)
+			nn.mu.Unlock()
+		}
+	}
+}
