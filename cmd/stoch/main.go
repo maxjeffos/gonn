@@ -66,7 +66,8 @@ func main() {
 	// Train the neural network
 	////////////
 	batchSize := 100
-	nn.TrainStochastic(trainImages, trainLabels, 100, batchSize)
+	var valData gonn.ValidationData
+	nn.TrainMiniBatch(trainImages, trainLabels, 100, batchSize, valData)
 	// nn.Train(trainImages, trainLabels, 100)
 
 	fmt.Println("training complete")

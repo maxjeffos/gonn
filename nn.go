@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
-	"runtime"
-	"sync"
 )
 
 type NeuralNetwork struct {
@@ -16,7 +14,6 @@ type NeuralNetwork struct {
 	Biases       [][]float32
 	MutOptimizer MutOptimizer
 	Optimizer    Optimizer
-	mu           sync.RWMutex
 }
 
 type LayerInfo struct {
@@ -100,16 +97,6 @@ func clipValue(v float32) float32 {
 	return v
 }
 
-// Feed forward function
-// func (nn *NeuralNetwork) FeedForward(input []float32) []float32 {
-// 	a := input
-// 	for l := range nn.Layers {
-// 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
-// 		a = nn.Layers[l].ActivationFunction.Activate(z)
-// 	}
-// 	return a
-// }
-
 func (nn *NeuralNetwork) FeedForward(input []float32) []float32 {
 	a := input
 	for l := range nn.Layers {
@@ -121,18 +108,6 @@ func (nn *NeuralNetwork) FeedForward(input []float32) []float32 {
 	}
 	return a
 }
-
-// Compute the weighted input for a layer
-// func (nn *NeuralNetwork) computeZ(a []float32, weights Matrix, biases []float32) []float32 {
-// 	weightedInput := make([]float32, weights.rows)
-// 	for i := 0; i < weights.rows; i++ {
-// 		for j := 0; j < weights.cols; j++ {
-// 			weightedInput[i] += weights.data[i][j] * a[j]
-// 		}
-// 		weightedInput[i] += biases[i]
-// 	}
-// 	return weightedInput
-// }
 
 func (nn *NeuralNetwork) computeZ(a []float32, weights Matrix, biases []float32) []float32 {
 	weightedInput := make([]float32, weights.rows)
@@ -147,32 +122,13 @@ func (nn *NeuralNetwork) computeZ(a []float32, weights Matrix, biases []float32)
 }
 
 func (nn *NeuralNetwork) isOutputLayer(l int) bool {
-	if l == len(nn.Weights)-1 {
-		return true
-	}
-	return false
+	return l == len(nn.Weights)-1
 }
 
 type ForwardResult struct {
 	Zs [][]float32
 	As [][]float32
 }
-
-// func (nn *NeuralNetwork) FeedForwardWithCapture(input []float32) ForwardResult {
-// 	a := input
-// 	zs := make([][]float32, len(nn.Layers))
-// 	as := make([][]float32, len(nn.Layers)+1)
-// 	as[0] = input
-
-// 	for l := range nn.Layers {
-// 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
-// 		a = nn.Layers[l].ActivationFunction.Activate(z)
-// 		zs[l] = z
-// 		as[l+1] = a
-// 	}
-
-// 	return ForwardResult{Zs: zs, As: as}
-// }
 
 func (nn *NeuralNetwork) FeedForwardWithCapture(input []float32) ForwardResult {
 	a := input
@@ -193,14 +149,15 @@ func (nn *NeuralNetwork) FeedForwardWithCapture(input []float32) ForwardResult {
 	return ForwardResult{Zs: zs, As: as}
 }
 
-// func Train(inputs [][]float32, y [][]float32) error {
-// 	return nil
-// }
+// ValidationData holds validation dataset (can be empty to skip validation).
+type ValidationData struct {
+	Images [][]float32
+	Labels [][]float32
+}
 
-type TrainConfig struct {
-	BatchSize  int
-	Epocs      int
-	StopOnCost float32
+// IsEmpty returns true if validation data is not provided
+func (vd ValidationData) IsEmpty() bool {
+	return len(vd.Images) == 0 || len(vd.Labels) == 0
 }
 
 func UpdateWeights(weights *Matrix, learningRate float32, grad []float32, activations []float32) {
@@ -235,37 +192,24 @@ func (nn *NeuralNetwork) Cost(inputs, expected [][]float32) (float32, error) {
 		}
 	}
 
-	// res := totalLoss / float32(len(inputs))
-	// if math.IsNaN(float64(res)) {
-	// 	fmt.Println("got NaN")
-	// 	fmt.Println(" - totalLoss:", totalLoss)
-	// 	fmt.Println(" - len(inputs):", len(inputs))
-	// }
-
 	return totalLoss / float32(len(inputs)), nil
 }
 
-// func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float32, epochs, batchSize int) {
-// 	rand.Seed(42)
-
-// 	for epoch := 0; epoch < epochs; epoch++ {
-// 		numBatches := len(trainImages) / batchSize
-// 		if len(trainImages)%batchSize != 0 {
-// 			numBatches++
-// 		}
-// 		for batch := 0; batch < numBatches; batch++ {
-// 			startIndex := rand.Intn(len(trainImages) - batchSize + 1)
-// 			miniBatchImages := trainImages[startIndex : startIndex+batchSize]
-// 			miniBatchLabels := trainLabels[startIndex : startIndex+batchSize]
-// 			nn.trainEpoch(miniBatchImages, miniBatchLabels)
-// 		}
-
-// 		fmt.Printf("Epoch %d complete\n", epoch+1)
-// 		// if epoch%10 == 0 {
-// 		// }
-// 	}
-// }
-
+// shuffle randomly reorders the training data and labels in place using the
+// Fisher-Yates shuffle algorithm. This ensures that corresponding samples
+// and labels remain paired while randomizing the order.
+//
+// Shuffling training data before each epoch is important for:
+//   - Preventing the model from learning spurious patterns based on data order
+//   - Ensuring different mini-batches in each epoch for better generalization
+//   - Reducing variance in gradient estimates across epochs
+//
+// Parameters:
+//   - data: Training input samples to shuffle
+//   - labels: Training labels to shuffle (must have same length as data)
+//
+// Both slices are modified in place, maintaining the correspondence between
+// data[i] and labels[i] after shuffling.
 func shuffle(data, labels [][]float32) {
 	for i := range data {
 		j := rand.IntN(i + 1)
@@ -274,55 +218,47 @@ func shuffle(data, labels [][]float32) {
 	}
 }
 
-func (nn *NeuralNetwork) TrainStochastic(trainImages, trainLabels [][]float32, epochs, batchSize int) {
-	numCPUs := runtime.NumCPU()
-	semaphore := make(chan struct{}, numCPUs*2) // Limit to 2 times the number of CPUs
+// trainBatch performs a single training step on a batch of samples using
+// backpropagation with gradient accumulation. This is the core training
+// method used by both TrainFull and TrainMiniBatch.
+//
+// The method:
+//  1. Computes gradients for each sample in the batch via backpropagation
+//  2. Accumulates and averages gradients across all samples in the batch
+//  3. Applies the averaged gradients to update network weights and biases
+//
+// This approach ensures mathematically correct mini-batch gradient descent
+// where gradients are properly averaged before weight updates, leading to
+// more stable training compared to sample-by-sample updates.
+//
+// Parameters:
+//   - trainImages: Batch of training input data
+//   - trainLabels: Batch of training labels corresponding to the input data
+//
+// The batch can be any size from 1 (single sample) to the full dataset.
+// Returns immediately if the batch is empty.
+func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels [][]float32) {
+	if len(trainImages) == 0 {
+		return
+	}
 
-	for epoch := 0; epoch < epochs; epoch++ {
-		// Shuffle the training data at the beginning of each epoch
-		shuffle(trainImages, trainLabels)
+	batchSize := len(trainImages)
 
-		var wg sync.WaitGroup
+	// Initialize accumulated gradients
+	accumulatedGradWeights := make([][][]float32, len(nn.Weights))
+	accumulatedGradBiases := make([][]float32, len(nn.Biases))
 
-		for i := 0; i < len(trainImages); i += batchSize {
-			end := i + batchSize
-			if end > len(trainImages) {
-				end = len(trainImages)
-			}
-			miniBatchImages := trainImages[i:end]
-			miniBatchLabels := trainLabels[i:end]
-			wg.Add(1)
-			semaphore <- struct{}{} // Acquire a slot
-			go func(miniBatchImages, miniBatchLabels [][]float32) {
-				defer wg.Done()
-				// fmt.Println("another go routine")
-				nn.trainEpoch(miniBatchImages, miniBatchLabels)
-				// fmt.Println("minibatch done")
-				<-semaphore // Release the slot
-			}(miniBatchImages, miniBatchLabels)
+	for l := range nn.Weights {
+		accumulatedGradWeights[l] = make([][]float32, nn.Weights[l].rows)
+		for i := range nn.Weights[l].data {
+			accumulatedGradWeights[l][i] = make([]float32, nn.Weights[l].cols)
 		}
-		wg.Wait()
-
-		fmt.Printf("Epoch %d complete\n", epoch+1)
-
-		// if epoch%10 == 0 {
-		// 	fmt.Printf("Epoch %d complete\n", epoch+1)
-		// }
 	}
-}
-
-
-func (nn *NeuralNetwork) Train(trainImages, trainLabels [][]float32, epochs int) {
-	for epoch := 0; epoch < epochs; epoch++ {
-		nn.trainEpoch(trainImages, trainLabels)
-		fmt.Printf("Epoch %d complete\n", epoch+1)
-		// if epoch%10 == 0 {
-		// 	fmt.Printf("Epoch %d complete\n", epoch+1)
-		// }
+	for l := range nn.Biases {
+		accumulatedGradBiases[l] = make([]float32, len(nn.Biases[l]))
 	}
-}
 
-func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float32) {
+	// Accumulate gradients across all samples in the mini-batch
 	for i := range trainImages {
 		input := trainImages[i]
 		expected := trainLabels[i]
@@ -337,27 +273,28 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float32) {
 			outputError[j] = result.As[outputLayerIndex+1][j] - expected[j]
 		}
 
-		// Backpropagation
+		// Backpropagation - compute gradients for this sample
 		delta := outputError
-		gradWeights := make([][][]float32, len(nn.Weights))
-		gradBiases := make([][]float32, len(nn.Biases))
+		sampleGradWeights := make([][][]float32, len(nn.Weights))
+		sampleGradBiases := make([][]float32, len(nn.Biases))
+
 		for l := range nn.Weights {
-			gradWeights[l] = make([][]float32, nn.Weights[l].rows)
-			for i := range nn.Weights[l].data {
-				gradWeights[l][i] = make([]float32, nn.Weights[l].cols)
+			sampleGradWeights[l] = make([][]float32, nn.Weights[l].rows)
+			for j := range nn.Weights[l].data {
+				sampleGradWeights[l][j] = make([]float32, nn.Weights[l].cols)
 			}
 		}
 		for l := range nn.Biases {
-			gradBiases[l] = make([]float32, len(nn.Biases[l]))
+			sampleGradBiases[l] = make([]float32, len(nn.Biases[l]))
 		}
 
 		for l := outputLayerIndex; l >= 0; l-- {
-			for j := range gradBiases[l] {
-				gradBiases[l][j] = delta[j]
+			for j := range sampleGradBiases[l] {
+				sampleGradBiases[l][j] = delta[j]
 			}
-			for j := range gradWeights[l] {
-				for k := range gradWeights[l][j] {
-					gradWeights[l][j][k] = delta[j] * result.As[l][k]
+			for j := range sampleGradWeights[l] {
+				for k := range sampleGradWeights[l][j] {
+					sampleGradWeights[l][j][k] = delta[j] * result.As[l][k]
 				}
 			}
 
@@ -372,20 +309,117 @@ func (nn *NeuralNetwork) trainEpoch(trainImages, trainLabels [][]float32) {
 			}
 		}
 
-		if nn.Optimizer != nil {
-			// Get new weights and biases using the optimizer
-			newWeights, newBiases := nn.Optimizer.UpdateWeightsAndBiases(nn.Weights, nn.Biases, gradWeights, gradBiases)
+		// Accumulate gradients
+		for l := range accumulatedGradWeights {
+			for j := range accumulatedGradWeights[l] {
+				for k := range accumulatedGradWeights[l][j] {
+					accumulatedGradWeights[l][j][k] += sampleGradWeights[l][j][k]
+				}
+			}
+		}
+		for l := range accumulatedGradBiases {
+			for j := range accumulatedGradBiases[l] {
+				accumulatedGradBiases[l][j] += sampleGradBiases[l][j]
+			}
+		}
+	}
 
-			// Update the network's weights and biases with mutex protection
-			nn.mu.Lock() // I may not even need this now
-			nn.Weights = newWeights
-			nn.Biases = newBiases
-			nn.mu.Unlock()
-		} else if nn.MutOptimizer != nil {
-			// Update weights and biases using the optimizer
-			nn.mu.Lock()
-			nn.MutOptimizer.UpdateWeightsAndBiases(nn, gradWeights, gradBiases)
-			nn.mu.Unlock()
+	// Average the accumulated gradients
+	for l := range accumulatedGradWeights {
+		for j := range accumulatedGradWeights[l] {
+			for k := range accumulatedGradWeights[l][j] {
+				accumulatedGradWeights[l][j][k] /= float32(batchSize)
+			}
+		}
+	}
+	for l := range accumulatedGradBiases {
+		for j := range accumulatedGradBiases[l] {
+			accumulatedGradBiases[l][j] /= float32(batchSize)
+		}
+	}
+
+	// Apply the averaged gradients once
+	if nn.Optimizer != nil {
+		newWeights, newBiases := nn.Optimizer.UpdateWeightsAndBiases(nn.Weights, nn.Biases, accumulatedGradWeights, accumulatedGradBiases)
+		nn.Weights = newWeights
+		nn.Biases = newBiases
+	} else if nn.MutOptimizer != nil {
+		nn.MutOptimizer.UpdateWeightsAndBiases(nn, accumulatedGradWeights, accumulatedGradBiases)
+	}
+}
+
+// TrainFull trains the neural network using full-batch gradient descent.
+// The entire training dataset is processed as a single batch in each epoch,
+// computing gradients across all samples before updating weights once per epoch.
+//
+// This method is suitable for smaller datasets where you want very stable
+// gradient updates, but may be slower and use more memory than mini-batch
+// training for larger datasets.
+func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels [][]float32, epochs int) {
+	for epoch := 0; epoch < epochs; epoch++ {
+		nn.trainBatch(trainImages, trainLabels) // Process entire dataset as one batch
+
+		// Calculate training loss for monitoring
+		trainLoss, err := nn.Cost(trainImages, trainLabels)
+		if err != nil {
+			fmt.Printf("Error calculating training loss: %v\n", err)
+			continue
+		}
+
+		fmt.Printf("Epoch %d - Train Loss: %.6f\n", epoch+1, trainLoss)
+	}
+}
+
+// TrainMiniBatch trains the neural network using mini-batch gradient descent.
+// The training data is shuffled at the beginning of each epoch and split into
+// mini-batches of the specified size. Gradients are accumulated across each
+// mini-batch and averaged before applying weight updates.
+//
+// Parameters:
+//   - trainImages: Training input data, where each slice represents one sample
+//   - trainLabels: Training labels corresponding to the input data
+//   - epochs: Number of complete passes through the training dataset
+//   - batchSize: Number of samples to process before updating weights
+//   - validation: Optional validation data for monitoring generalization.
+//     Pass an empty ValidationData{} to skip validation monitoring.
+func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels [][]float32, epochs, batchSize int, validation ValidationData) {
+	for epoch := 0; epoch < epochs; epoch++ {
+		shuffle(trainImages, trainLabels)
+
+		for i := 0; i < len(trainImages); i += batchSize {
+			end := i + batchSize
+			if end > len(trainImages) {
+				end = len(trainImages)
+			}
+
+			miniBatchImages := trainImages[i:end]
+			miniBatchLabels := trainLabels[i:end]
+
+			nn.trainBatch(miniBatchImages, miniBatchLabels)
+		}
+
+		// Calculate training loss for monitoring
+		trainLoss, err := nn.Cost(trainImages, trainLabels)
+		if err != nil {
+			fmt.Printf("Error calculating training loss: %v\n", err)
+			continue
+		}
+
+		// Check if validation data is provided
+		if validation.IsEmpty() {
+			// No validation data - just show training loss
+			fmt.Printf("Epoch %d - Train Loss: %.6f\n", epoch+1, trainLoss)
+		} else {
+			// Calculate validation loss
+			valLoss, err := nn.Cost(validation.Images, validation.Labels)
+			if err != nil {
+				fmt.Printf("Error calculating validation loss: %v\n", err)
+				fmt.Printf("Epoch %d - Train Loss: %.6f\n", epoch+1, trainLoss)
+				continue
+			}
+
+			// Show both training and validation loss
+			fmt.Printf("Epoch %d - Train Loss: %.6f, Val Loss: %.6f\n", epoch+1, trainLoss, valLoss)
 		}
 	}
 }
