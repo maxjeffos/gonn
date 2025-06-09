@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"log"
 
-	mnist "github.com/petar/GoMNIST"
-
 	"github.com/maxjeffos/gonn"
+	"github.com/maxjeffos/gonn/mnist"
 )
 
 func main() {
@@ -40,7 +39,7 @@ func main() {
 	a := nn.FeedForward(x)
 	fmt.Println(a)
 
-	trainImages, trainLabels, testImages, testLabels, err := loadMNIST()
+	trainImages, trainLabels, testImages, testLabels, err := mnist.LoadMNIST()
 	if err != nil {
 		log.Fatalf("Failed to load MNIST data: %v", err)
 	}
@@ -71,10 +70,18 @@ func main() {
 	// nn.Optimizer = gonn.NewStandardOptimizer(0.008)
 
 	// Calculate and show initial cost across training data
-	initTrainingSetCost := doCost(nn, "training", trainImages, trainLabels)
+	initTrainingSetCost, err := nn.Cost(trainImages, trainLabels)
+	if err != nil {
+		log.Fatalf("Failed to calculate initial training cost: %v", err)
+	}
+	fmt.Printf("Cost for training set: %f\n", initTrainingSetCost)
 	fmt.Println("initTrainingSetCost:", initTrainingSetCost)
 
-	initTestSetCost := doCost(nn, "test", testImages, testLabels)
+	initTestSetCost, err := nn.Cost(testImages, testLabels)
+	if err != nil {
+		log.Fatalf("Failed to calculate initial test cost: %v", err)
+	}
+	fmt.Printf("Cost for test set: %f\n", initTestSetCost)
 	fmt.Println("initTestSetCost:", initTestSetCost)
 
 	////////////
@@ -87,63 +94,16 @@ func main() {
 	fmt.Println("initTrainingSetCost was:", initTrainingSetCost)
 	fmt.Println("initTestSetCost was:", initTestSetCost)
 
-	_ = doCost(nn, "training", trainImages, trainLabels)
+	finalTrainingCost, err := nn.Cost(trainImages, trainLabels)
+	if err != nil {
+		log.Fatalf("Failed to calculate final training cost: %v", err)
+	}
+	fmt.Printf("Cost for training set: %f\n", finalTrainingCost)
 
 	// fmt.Println("len test set:", len(testImages))
-	_ = doCost(nn, "test", testImages, testLabels)
-}
-
-func mustGetCost(nn *gonn.NeuralNetwork, inputs [][]float32, labels [][]float32) float32 {
-	cost, err := nn.Cost(inputs, labels)
+	finalTestCost, err := nn.Cost(testImages, testLabels)
 	if err != nil {
-		log.Fatal("failed to compute cost: ", err)
+		log.Fatalf("Failed to calculate final test cost: %v", err)
 	}
-	return cost
-}
-
-func doCost(nn *gonn.NeuralNetwork, setName string, inputs [][]float32, labels [][]float32) float32 {
-	cost := mustGetCost(nn, inputs, labels)
-	fmt.Printf("Cost for %s set: %f\n", setName, cost)
-	return cost
-}
-
-func loadMNIST() (trainImages [][]float32, trainLabels [][]float32, testImages [][]float32, testLabels [][]float32, err error) {
-	train, test, err := mnist.Load("../../data")
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-
-	// Prepare training images and labels
-	for i := 0; i < len(train.Images); i++ {
-		image := train.Images[i]
-		label := int(train.Labels[i])
-		trainImages = append(trainImages, normalize(image))
-		trainLabels = append(trainLabels, oneHotEncode(label, 10))
-	}
-
-	// Prepare test images and labels
-	for i := 0; i < len(test.Images); i++ {
-		image := test.Images[i]
-		label := int(test.Labels[i])
-		testImages = append(testImages, normalize(image))
-		testLabels = append(testLabels, oneHotEncode(label, 10))
-	}
-
-	return trainImages, trainLabels, testImages, testLabels, nil
-}
-
-// Normalize the image data to the range [0, 1]
-func normalize(image mnist.RawImage) []float32 {
-	normalized := make([]float32, len(image))
-	for i, v := range image {
-		normalized[i] = float32(v) / 255.0
-	}
-	return normalized
-}
-
-// One-hot encode the labels using float32
-func oneHotEncode(label int, numClasses int) []float32 {
-	oneHot := make([]float32, numClasses)
-	oneHot[label] = 1.0
-	return oneHot
+	fmt.Printf("Cost for test set: %f\n", finalTestCost)
 }
