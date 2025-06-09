@@ -4,9 +4,9 @@ import (
 	"errors"
 )
 
-// Matrix represents a 2D array of float32s.
+// Matrix represents a 2D array of float64s.
 type Matrix struct {
-	data [][]float32
+	data [][]float64
 	rows int
 	cols int
 }
@@ -18,7 +18,7 @@ func (m *Matrix) MulVector(v *Vector) (*Vector, error) {
 	}
 	result := NewVector(m.rows)
 	for i := 0; i < m.rows; i++ {
-		sum := float32(0)
+		sum := float64(0)
 		for j := 0; j < m.cols; j++ {
 			sum += m.data[i][j] * v.data[j]
 		}
@@ -28,13 +28,13 @@ func (m *Matrix) MulVector(v *Vector) (*Vector, error) {
 }
 
 // MulVectorSlice multiplies the matrix by a vector slice and returns the result as a slice and an error.
-func (m *Matrix) MulVectorSlice(v []float32) ([]float32, error) {
+func (m *Matrix) MulVectorSlice(v []float64) ([]float64, error) {
 	if len(v) != m.cols {
 		return nil, errors.New("dimension mismatch: vector size does not match matrix columns")
 	}
-	result := make([]float32, m.rows)
+	result := make([]float64, m.rows)
 	for i := 0; i < m.rows; i++ {
-		sum := float32(0)
+		sum := float64(0)
 		for j := 0; j < m.cols; j++ {
 			sum += m.data[i][j] * v[j]
 		}

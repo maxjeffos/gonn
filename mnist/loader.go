@@ -6,7 +6,7 @@ import (
 	"github.com/maxjeffos/gonn"
 )
 
-func LoadMNIST() (trainImages [][]float32, trainLabels [][]float32, testImages [][]float32, testLabels [][]float32, err error) {
+func LoadMNIST() (trainImages [][]float64, trainLabels [][]float64, testImages [][]float64, testLabels [][]float64, err error) {
 	train, test, err := gomnist.Load("../../data")
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -32,10 +32,10 @@ func LoadMNIST() (trainImages [][]float32, trainLabels [][]float32, testImages [
 }
 
 // normalize the image data to the range [0, 1]
-func normalize(image gomnist.RawImage) []float32 {
-	normalized := make([]float32, len(image))
+func normalize(image gomnist.RawImage) []float64 {
+	normalized := make([]float64, len(image))
 	for i, v := range image {
-		normalized[i] = float32(v) / 255.0
+		normalized[i] = float64(v) / 255.0
 	}
 	return normalized
 }

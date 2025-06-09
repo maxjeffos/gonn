@@ -1,9 +1,9 @@
 package gonn
 
 type Activator interface {
-	Activate(z []float32) []float32
+	Activate(z []float64) []float64
 }
 
 type ActivationDifferentiator interface {
-	Derivative(z []float32) []float32
+	Derivative(z []float64) []float64
 }
