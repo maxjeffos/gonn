@@ -80,7 +80,7 @@ func main() {
 	////////////
 	// Train the neural network
 	////////////
-	nn.Train(trainImages, trainLabels, numEpochs)
+	nn.TrainFull(trainImages, trainLabels, numEpochs)
 
 	fmt.Println("training complete")
 
