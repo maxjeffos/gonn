@@ -7,7 +7,11 @@ import (
 )
 
 func LoadMNIST() (trainImages [][]float64, trainLabels [][]float64, testImages [][]float64, testLabels [][]float64, err error) {
-	train, test, err := gomnist.Load("../../data")
+	return LoadMNISTFromPath("../../data")
+}
+
+func LoadMNISTFromPath(dataPath string) (trainImages [][]float64, trainLabels [][]float64, testImages [][]float64, testLabels [][]float64, err error) {
+	train, test, err := gomnist.Load(dataPath)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
