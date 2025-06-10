@@ -1,12 +1,16 @@
 package gonn
 
+import (
+	"gonum.org/v1/gonum/mat"
+)
+
 // type Optimizer interface {
 // 	UpdateWeights(nn *NeuralNetwork, grad [][][]float32)
 // 	UpdateBiases(nn *NeuralNetwork, grad [][]float32)
 // }
 
 type MutOptimizer interface {
-	UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad [][][]float64, biasesGrad [][]float64)
+	UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad []*mat.Dense, biasesGrad []*mat.VecDense)
 }
 
 type MutStandardOptimizer struct {
@@ -19,18 +23,20 @@ func NewMutStandardOptimizer(learningRate float64) *MutStandardOptimizer {
 	}
 }
 
-func (opt *MutStandardOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad [][][]float64, biasesGrad [][]float64) {
+func (opt *MutStandardOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad []*mat.Dense, biasesGrad []*mat.VecDense) {
 	for l := range nn.Weights {
-		for i := range nn.Weights[l].data {
-			for j := range nn.Weights[l].data[i] {
-				nn.Weights[l].data[i][j] -= opt.learningRate * weightsGrad[l][i][j]
-			}
-		}
+		// Scale the gradients in place
+		weightsGrad[l].Scale(opt.learningRate, weightsGrad[l])
+
+		// Subtract the scaled gradient from the weights in place
+		nn.Weights[l].Sub(nn.Weights[l], weightsGrad[l])
 	}
 
 	for l := range nn.Biases {
-		for i := range nn.Biases[l] {
-			nn.Biases[l][i] -= opt.learningRate * biasesGrad[l][i]
-		}
+		// Scale the gradients in place
+		biasesGrad[l].ScaleVec(opt.learningRate, biasesGrad[l])
+
+		// Subtract the scaled gradient from the biases in place
+		nn.Biases[l].SubVec(nn.Biases[l], biasesGrad[l])
 	}
 }
