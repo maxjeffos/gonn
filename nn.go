@@ -4,14 +4,16 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+
+	"gonum.org/v1/gonum/mat"
 )
 
 type NeuralNetwork struct {
 	// InputSize is the size of (num neurons in) the input layer
 	InputSize    int
 	Layers       []LayerInfo
-	Weights      []Matrix
-	Biases       [][]float64
+	Weights      []*mat.Dense
+	Biases       []*mat.VecDense
 	MutOptimizer MutOptimizer
 	Optimizer    Optimizer
 }
@@ -43,8 +45,8 @@ func NewNeuralNetwork(inputSize int, hiddenLayers []LayerInfo, outputLayer Layer
 // Initialize weights and biases with Xavier initialization for weights
 // and optional initialization for biases
 func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
-	nn.Weights = make([]Matrix, len(nn.Layers))
-	nn.Biases = make([][]float64, len(nn.Layers))
+	nn.Weights = make([]*mat.Dense, len(nn.Layers))
+	nn.Biases = make([]*mat.VecDense, len(nn.Layers))
 
 	for l := 0; l < len(nn.Layers); l++ {
 		// Determine the size of the previous layer
@@ -56,28 +58,36 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 		// Initialize weight matrix for the current layer
 		rows := nn.Layers[l].Size
 		cols := previousSize
-		nn.Weights[l] = Matrix{
-			data: make([][]float64, rows),
-			rows: rows,
-			cols: cols,
+		// nn.Weights[l] = Matrix{
+		// 	data: make([][]float64, rows),
+		// 	rows: rows,
+		// 	cols: cols,
+		// }
+
+		rc := rows * cols
+		d := make([]float64, rows*cols)
+		for i := range rc {
+			// Xavier initialization: Weights are initialized to small random values
+			// scaled by the inverse of the square root of the number of neurons in the previous layer.
+			// This helps maintain the variance of activations and gradients, promoting stable training.
+			d[i] = rand.Float64()*2/float64(previousSize) - 1/float64(previousSize)
 		}
-		for i := range nn.Weights[l].data {
-			nn.Weights[l].data[i] = make([]float64, cols)
-			for j := range nn.Weights[l].data[i] {
-				// Xavier initialization: Weights are initialized to small random values
-				// scaled by the inverse of the square root of the number of neurons in the previous layer.
-				// This helps maintain the variance of activations and gradients, promoting stable training.
-				nn.Weights[l].data[i][j] = rand.Float64()*2/float64(previousSize) - 1/float64(previousSize)
-			}
-		}
+		nn.Weights[l] = mat.NewDense(rows, cols, d)
 
 		// Initialize bias vector for the current layer
-		nn.Biases[l] = make([]float64, nn.Layers[l].Size)
+		biases := mat.NewVecDense(nn.Layers[l].Size, nil)
 		if initBiases {
-			for i := range nn.Biases[l] {
-				nn.Biases[l][i] = rand.Float64() * 0.01 // Small random values
+			for i := range biases.Len() {
+				biases.SetVec(i, rand.Float64()*0.01) // Small random values
 			}
 		}
+		nn.Biases[l] = biases
+	}
+}
+
+func clipVec(v *mat.VecDense) {
+	for i := range v.Len() {
+		v.SetVec(i, clipValue(v.AtVec(i)))
 	}
 }
 
@@ -97,51 +107,59 @@ func clipValue(v float64) float64 {
 	return v
 }
 
-func (nn *NeuralNetwork) FeedForward(input []float64) []float64 {
+func (nn *NeuralNetwork) FeedForward(input *mat.VecDense) *mat.VecDense {
 	a := input
 	for l := range nn.Layers {
 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
 		a = nn.Layers[l].ActivationFunction.Activate(z)
-		for i := range a {
-			a[i] = clipValue(a[i]) // Clip the activation values
-		}
+		clipVec(a) // Clip the activation values
 	}
 	return a
 }
 
-func (nn *NeuralNetwork) computeZ(a []float64, weights Matrix, biases []float64) []float64 {
-	weightedInput := make([]float64, weights.rows)
-	for i := 0; i < weights.rows; i++ {
-		for j := 0; j < weights.cols; j++ {
-			weightedInput[i] += weights.data[i][j] * a[j]
-		}
-		weightedInput[i] += biases[i]
-		weightedInput[i] = clipValue(weightedInput[i]) // Clip the weighted input value
+func (nn *NeuralNetwork) computeZ(a *mat.VecDense, weights *mat.Dense, biases *mat.VecDense) *mat.VecDense {
+	weightedSum := mat.NewVecDense(weights.RawMatrix().Rows, nil)
+	weightedSum.MulVec(weights, a)
+	weightedSum.AddVec(weightedSum, biases)
+
+	for i := 0; i < weightedSum.Len(); i++ {
+		weightedSum.SetVec(i, clipValue(weightedSum.AtVec(i)))
 	}
-	return weightedInput
+
+	return weightedSum
 }
+
+// func (nn *NeuralNetwork) computeZ(a []float64, weights Matrix, biases []float64) []float64 {
+// 	weightedInput := make([]float64, weights.rows)
+// 	for i := 0; i < weights.rows; i++ {
+// 		for j := 0; j < weights.cols; j++ {
+// 			weightedInput[i] += weights.data[i][j] * a[j]
+// 		}
+// 		weightedInput[i] += biases[i]
+// 		weightedInput[i] = clipValue(weightedInput[i]) // Clip the weighted input value
+// 	}
+// 	return weightedInput
+// }
 
 func (nn *NeuralNetwork) isOutputLayer(l int) bool {
 	return l == len(nn.Weights)-1
 }
 
 type ForwardResult struct {
-	Zs [][]float64
-	As [][]float64
+	Zs []*mat.VecDense
+	As []*mat.VecDense
 }
 
-func (nn *NeuralNetwork) FeedForwardWithCapture(input []float64) ForwardResult {
+func (nn *NeuralNetwork) FeedForwardWithCapture(input *mat.VecDense) ForwardResult {
 	a := input
-	zs := make([][]float64, len(nn.Layers))
-	as := make([][]float64, len(nn.Layers)+1)
+	zs := make([]*mat.VecDense, len(nn.Layers))
+	as := make([]*mat.VecDense, len(nn.Layers)+1)
 	as[0] = input
 
 	for l := range nn.Layers {
 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
 		a = nn.Layers[l].ActivationFunction.Activate(z)
-		for i := range a {
-			a[i] = clipValue(a[i])
-		}
+		clipVec(a)
 		zs[l] = z
 		as[l+1] = a
 	}
@@ -151,8 +169,8 @@ func (nn *NeuralNetwork) FeedForwardWithCapture(input []float64) ForwardResult {
 
 // ValidationData holds validation dataset (can be empty to skip validation).
 type ValidationData struct {
-	Images [][]float64
-	Labels [][]float64
+	Images []*mat.VecDense
+	Labels []*mat.VecDense
 }
 
 // IsEmpty returns true if validation data is not provided
@@ -160,15 +178,15 @@ func (vd ValidationData) IsEmpty() bool {
 	return len(vd.Images) == 0 || len(vd.Labels) == 0
 }
 
-func UpdateWeights(weights *Matrix, learningRate float64, grad []float64, activations []float64) {
-	for r := range weights.data { // Iterate over rows
-		for c := range weights.data[r] { // Iterate over columns within each row
-			weights.data[r][c] -= learningRate * grad[r] * activations[c]
-		}
-	}
-}
+// func UpdateWeights(weights *Matrix, learningRate float64, grad []float64, activations []float64) {
+// 	for r := range weights.data { // Iterate over rows
+// 		for c := range weights.data[r] { // Iterate over columns within each row
+// 			weights.data[r][c] -= learningRate * grad[r] * activations[c]
+// 		}
+// 	}
+// }
 
-func (nn *NeuralNetwork) Cost(inputs, expected [][]float64) (float64, error) {
+func (nn *NeuralNetwork) Cost(inputs, expected []*mat.VecDense) (float64, error) {
 	if len(inputs) != len(expected) {
 		return 0, fmt.Errorf("inputs and expected arrays must have the same length")
 	}
@@ -210,7 +228,7 @@ func (nn *NeuralNetwork) Cost(inputs, expected [][]float64) (float64, error) {
 //
 // Both slices are modified in place, maintaining the correspondence between
 // data[i] and labels[i] after shuffling.
-func shuffle(data, labels [][]float64) {
+func shuffle(data, labels []*mat.VecDense) {
 	for i := range data {
 		j := rand.IntN(i + 1)
 		data[i], data[j] = data[j], data[i]
@@ -237,7 +255,7 @@ func shuffle(data, labels [][]float64) {
 //
 // The batch can be any size from 1 (single sample) to the full dataset.
 // Returns immediately if the batch is empty.
-func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels [][]float64) {
+func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
 	if len(trainImages) == 0 {
 		return
 	}
@@ -245,17 +263,15 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels [][]float64) {
 	batchSize := len(trainImages)
 
 	// Initialize accumulated gradients
-	accumulatedGradWeights := make([][][]float64, len(nn.Weights))
-	accumulatedGradBiases := make([][]float64, len(nn.Biases))
+	accumulatedGradWeights := make([]*mat.Dense, len(nn.Weights))
+	accumulatedGradBiases := make([]*mat.VecDense, len(nn.Biases))
 
 	for l := range nn.Weights {
-		accumulatedGradWeights[l] = make([][]float64, nn.Weights[l].rows)
-		for i := range nn.Weights[l].data {
-			accumulatedGradWeights[l][i] = make([]float64, nn.Weights[l].cols)
-		}
+		rows, cols := nn.Weights[l].Dims()
+		accumulatedGradWeights[l] = mat.NewDense(rows, cols, nil)
 	}
 	for l := range nn.Biases {
-		accumulatedGradBiases[l] = make([]float64, len(nn.Biases[l]))
+		accumulatedGradBiases[l] = mat.NewVecDense(nn.Biases[l].Len(), nil)
 	}
 
 	// Accumulate gradients across all samples in the mini-batch
@@ -268,74 +284,58 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels [][]float64) {
 
 		// Compute output layer error
 		outputLayerIndex := len(nn.Layers) - 1
-		outputError := make([]float64, nn.Layers[outputLayerIndex].Size)
-		for j := range outputError {
-			outputError[j] = result.As[outputLayerIndex+1][j] - expected[j]
+		outputError := mat.NewVecDense(nn.Layers[outputLayerIndex].Size, nil)
+		for j := 0; j < outputError.Len(); j++ {
+			outputError.SetVec(j, result.As[outputLayerIndex+1].AtVec(j)-expected.AtVec(j))
 		}
 
 		// Backpropagation - compute gradients for this sample
 		delta := outputError
-		sampleGradWeights := make([][][]float64, len(nn.Weights))
-		sampleGradBiases := make([][]float64, len(nn.Biases))
+		sampleGradWeights := make([]*mat.Dense, len(nn.Weights))
+		sampleGradBiases := make([]*mat.VecDense, len(nn.Biases))
 
 		for l := range nn.Weights {
-			sampleGradWeights[l] = make([][]float64, nn.Weights[l].rows)
-			for j := range nn.Weights[l].data {
-				sampleGradWeights[l][j] = make([]float64, nn.Weights[l].cols)
-			}
+			rows, cols := nn.Weights[l].Dims()
+			sampleGradWeights[l] = mat.NewDense(rows, cols, nil)
 		}
 		for l := range nn.Biases {
-			sampleGradBiases[l] = make([]float64, len(nn.Biases[l]))
+			sampleGradBiases[l] = mat.NewVecDense(nn.Biases[l].Len(), nil)
 		}
 
 		for l := outputLayerIndex; l >= 0; l-- {
-			for j := range sampleGradBiases[l] {
-				sampleGradBiases[l][j] = delta[j]
-			}
-			for j := range sampleGradWeights[l] {
-				for k := range sampleGradWeights[l][j] {
-					sampleGradWeights[l][j][k] = delta[j] * result.As[l][k]
+			// Bias gradients = delta
+			sampleGradBiases[l].CopyVec(delta)
+
+			// Weight gradients = delta * activations^T
+			for j := 0; j < delta.Len(); j++ {
+				for k := 0; k < result.As[l].Len(); k++ {
+					sampleGradWeights[l].Set(j, k, delta.AtVec(j)*result.As[l].AtVec(k))
 				}
 			}
 
 			if l > 0 {
-				prevDelta := make([]float64, nn.Layers[l-1].Size)
-				for j := range prevDelta {
-					for k := range nn.Weights[l].data {
-						prevDelta[j] += nn.Weights[l].data[k][j] * delta[k]
-					}
-				}
+				// Compute delta for previous layer: delta = W^T * delta
+				prevDelta := mat.NewVecDense(nn.Layers[l-1].Size, nil)
+				prevDelta.MulVec(nn.Weights[l].T(), delta)
 				delta = prevDelta
 			}
 		}
 
 		// Accumulate gradients
 		for l := range accumulatedGradWeights {
-			for j := range accumulatedGradWeights[l] {
-				for k := range accumulatedGradWeights[l][j] {
-					accumulatedGradWeights[l][j][k] += sampleGradWeights[l][j][k]
-				}
-			}
+			accumulatedGradWeights[l].Add(accumulatedGradWeights[l], sampleGradWeights[l])
 		}
 		for l := range accumulatedGradBiases {
-			for j := range accumulatedGradBiases[l] {
-				accumulatedGradBiases[l][j] += sampleGradBiases[l][j]
-			}
+			accumulatedGradBiases[l].AddVec(accumulatedGradBiases[l], sampleGradBiases[l])
 		}
 	}
 
 	// Average the accumulated gradients
 	for l := range accumulatedGradWeights {
-		for j := range accumulatedGradWeights[l] {
-			for k := range accumulatedGradWeights[l][j] {
-				accumulatedGradWeights[l][j][k] /= float64(batchSize)
-			}
-		}
+		accumulatedGradWeights[l].Scale(1.0/float64(batchSize), accumulatedGradWeights[l])
 	}
 	for l := range accumulatedGradBiases {
-		for j := range accumulatedGradBiases[l] {
-			accumulatedGradBiases[l][j] /= float64(batchSize)
-		}
+		accumulatedGradBiases[l].ScaleVec(1.0/float64(batchSize), accumulatedGradBiases[l])
 	}
 
 	// Apply the averaged gradients once
@@ -355,7 +355,7 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels [][]float64) {
 // This method is suitable for smaller datasets where you want very stable
 // gradient updates, but may be slower and use more memory than mini-batch
 // training for larger datasets.
-func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels [][]float64, epochs int) {
+func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epochs int) {
 	for epoch := 0; epoch < epochs; epoch++ {
 		nn.trainBatch(trainImages, trainLabels) // Process entire dataset as one batch
 
@@ -382,7 +382,7 @@ func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels [][]float64, epochs 
 //   - batchSize: Number of samples to process before updating weights
 //   - validation: Optional validation data for monitoring generalization.
 //     Pass an empty ValidationData{} to skip validation monitoring.
-func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels [][]float64, epochs, batchSize int, validation ValidationData) {
+func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense, epochs, batchSize int, validation ValidationData) {
 	for epoch := 0; epoch < epochs; epoch++ {
 		shuffle(trainImages, trainLabels)
 

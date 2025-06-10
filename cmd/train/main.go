@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"gonum.org/v1/gonum/mat"
 
 	"github.com/maxjeffos/gonn"
 	"github.com/maxjeffos/gonn/mnist"
@@ -88,7 +89,8 @@ func runTraining(cmd *cobra.Command, args []string) error {
 	)
 
 	// Test feed forward
-	x := make([]float64, 784)
+	// TODO this seems pointless with a zero vector
+	x := mat.NewVecDense(784, nil)
 	fmt.Println("feed forward:")
 	a := nn.FeedForward(x)
 	fmt.Println(a)
