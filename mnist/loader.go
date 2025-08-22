@@ -1,14 +1,50 @@
 package mnist
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
 	gomnist "github.com/petar/GoMNIST"
 	"gonum.org/v1/gonum/mat"
 
 	"github.com/maxjeffos/gonn"
 )
 
+// repoRoot locates the root of the repo.
+func repoRoot() (string, error) {
+	cwd, _ := os.Getwd()
+	// walk upward until you find the go.mod
+	for {
+		if _, err := os.Stat(filepath.Join(cwd, "go.mod")); err == nil {
+			return cwd, nil
+		}
+		parent := filepath.Dir(cwd)
+		if parent == cwd {
+			break
+		}
+		cwd = parent
+	}
+
+	return "", errors.New("could not find repo root")
+}
+
+// dataPath locates the `data` directory in the root, reglardless of the current directory is (as long as it's within the repo).
+func dataPath() (string, error) {
+	repoRoot, err := repoRoot()
+	if err != nil {
+		return "", fmt.Errorf("getting repo root dir: %w", err)
+	}
+	return filepath.Join(repoRoot, "data"), nil
+}
+
 func LoadMNIST() (trainImages []*mat.VecDense, trainLabels []*mat.VecDense, testImages []*mat.VecDense, testLabels []*mat.VecDense, err error) {
-	return LoadMNISTFromPath("../../data")
+	p, err := dataPath()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return LoadMNISTFromPath(p)
 }
 
 func LoadMNISTFromPath(dataPath string) (trainImages []*mat.VecDense, trainLabels []*mat.VecDense, testImages []*mat.VecDense, testLabels []*mat.VecDense, err error) {
