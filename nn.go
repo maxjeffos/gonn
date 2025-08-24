@@ -255,9 +255,9 @@ func shuffle(data, labels []*mat.VecDense) {
 //
 // The batch can be any size from 1 (single sample) to the full dataset.
 // Returns immediately if the batch is empty.
-func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
+func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) error {
 	if len(trainImages) == 0 {
-		return
+		return nil
 	}
 
 	batchSize := len(trainImages)
@@ -287,7 +287,7 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
 		// In this case, ∂L/∂z = a - y, where a is the output activation vector, and y is the correct/target training value.
 		outputLayerIndex := len(nn.Layers) - 1
 		outputError := mat.NewVecDense(nn.Layers[outputLayerIndex].Size, nil)
-		for j := 0; j < outputError.Len(); j++ {
+		for j := range outputError.Len() {
 			outputError.SetVec(j, result.As[outputLayerIndex+1].AtVec(j)-expected.AtVec(j))
 		}
 
@@ -309,7 +309,7 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
 			sampleGradBiases[l].CopyVec(delta)
 
 			// Weight gradients = delta * activations^T
-			for j := 0; j < delta.Len(); j++ {
+			for j := range delta.Len() {
 				for k := 0; k < result.As[l].Len(); k++ {
 					sampleGradWeights[l].Set(j, k, delta.AtVec(j)*result.As[l].AtVec(k))
 				}
@@ -321,13 +321,16 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
 				prevDelta.MulVec(nn.Weights[l].T(), delta)
 
 				// todo: this will panic if the layer has a nil ActivationDifferentiator. Consider returning an error instead.
-				activationDiff := nn.Layers[l-1].ActivationFunction.(ActivationDifferentiator)
+				activationDiff, ok := nn.Layers[l-1].ActivationFunction.(ActivationDifferentiator)
+				if !ok {
+					return fmt.Errorf("no ActivationDifferentiator defined on layer %d", l-1)
+				}
 
 				// Backprop step: delta_{l-1} = (W_l^T * delta_l) ⊙ g'(z_{l-1})
 				// Multiply by the activation derivative: prevDelta ⊙= g'(z_{l-1})
 				// where z_{l-1} are the pre-activations and a_{l-1} = g(z_{l-1}).
 				gPrime := activationDiff.Derivative(result.Zs[l-1])
-				for i := 0; i < prevDelta.Len(); i++ {
+				for i := range prevDelta.Len() {
 					// in-place elementwise multiply: prevDelta *= gprime
 					// todo: consider an inplace method on ActivationDifferentiator to reduce allocations
 					prevDelta.SetVec(i, prevDelta.AtVec(i)*gPrime.AtVec(i))
@@ -362,6 +365,8 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
 	} else if nn.MutOptimizer != nil {
 		nn.MutOptimizer.UpdateWeightsAndBiases(nn, accumulatedGradWeights, accumulatedGradBiases)
 	}
+
+	return nil
 }
 
 // TrainFull trains the neural network using full-batch gradient descent.
@@ -371,9 +376,12 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
 // This method is suitable for smaller datasets where you want very stable
 // gradient updates, but may be slower and use more memory than mini-batch
 // training for larger datasets.
-func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epochs int) {
-	for epoch := 0; epoch < epochs; epoch++ {
-		nn.trainBatch(trainImages, trainLabels) // Process entire dataset as one batch
+func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epochs int) error {
+	for epoch := range epochs {
+		err := nn.trainBatch(trainImages, trainLabels) // Process entire dataset as one batch
+		if err != nil {
+			return fmt.Errorf("training a batch: %w", err)
+		}
 
 		// Calculate training loss for monitoring
 		trainLoss, err := nn.Cost(trainImages, trainLabels)
@@ -384,6 +392,8 @@ func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epo
 
 		fmt.Printf("Epoch %d - Train Loss: %.6f\n", epoch+1, trainLoss)
 	}
+
+	return nil
 }
 
 // TrainMiniBatch trains the neural network using mini-batch gradient descent.
@@ -398,7 +408,7 @@ func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epo
 //   - batchSize: Number of samples to process before updating weights
 //   - validation: Optional validation data for monitoring generalization.
 //     Pass an empty ValidationData{} to skip validation monitoring.
-func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense, epochs, batchSize int, validation ValidationData) {
+func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense, epochs, batchSize int, validation ValidationData) error {
 	for epoch := 0; epoch < epochs; epoch++ {
 		shuffle(trainImages, trainLabels)
 
@@ -411,7 +421,10 @@ func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense
 			miniBatchImages := trainImages[i:end]
 			miniBatchLabels := trainLabels[i:end]
 
-			nn.trainBatch(miniBatchImages, miniBatchLabels)
+			err := nn.trainBatch(miniBatchImages, miniBatchLabels)
+			if err != nil {
+				return fmt.Errorf("training a batch: %w", err)
+			}
 		}
 
 		// Calculate training loss for monitoring
@@ -438,4 +451,6 @@ func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense
 			fmt.Printf("Epoch %d - Train Loss: %.6f, Val Loss: %.6f\n", epoch+1, trainLoss, valLoss)
 		}
 	}
+
+	return nil
 }

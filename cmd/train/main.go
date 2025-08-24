@@ -140,10 +140,16 @@ func runTraining(cmd *cobra.Command, args []string) error {
 	// Train the neural network
 	fmt.Printf("Starting %s training...\n", trainingMode)
 	if trainingMode == "full" {
-		nn.TrainFull(trainImages, trainLabels, epochs)
+		err := nn.TrainFull(trainImages, trainLabels, epochs)
+		if err != nil {
+			return fmt.Errorf("error in TrainFull: %w", err)
+		}
 	} else {
 		var valData gonn.ValidationData
-		nn.TrainMiniBatch(trainImages, trainLabels, epochs, batchSize, valData)
+		err := nn.TrainMiniBatch(trainImages, trainLabels, epochs, batchSize, valData)
+		if err != nil {
+			return fmt.Errorf("error in TrainFull: %w", err)
+		}
 	}
 
 	fmt.Println("Training complete!")
