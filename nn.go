@@ -283,6 +283,8 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
 		result := nn.FeedForwardWithCapture(input)
 
 		// Compute output layer error
+		// Note that this is a special case when using Softmax + Cross-Entropy Loss.
+		// In this case, ∂L/∂z = a - y, where a is the output activation vector, and y is the correct/target training value.
 		outputLayerIndex := len(nn.Layers) - 1
 		outputError := mat.NewVecDense(nn.Layers[outputLayerIndex].Size, nil)
 		for j := 0; j < outputError.Len(); j++ {
@@ -317,6 +319,20 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) {
 				// Compute delta for previous layer: delta = W^T * delta
 				prevDelta := mat.NewVecDense(nn.Layers[l-1].Size, nil)
 				prevDelta.MulVec(nn.Weights[l].T(), delta)
+
+				// todo: this will panic if the layer has a nil ActivationDifferentiator. Consider returning an error instead.
+				activationDiff := nn.Layers[l-1].ActivationFunction.(ActivationDifferentiator)
+
+				// Backprop step: delta_{l-1} = (W_l^T * delta_l) ⊙ g'(z_{l-1})
+				// Multiply by the activation derivative: prevDelta ⊙= g'(z_{l-1})
+				// where z_{l-1} are the pre-activations and a_{l-1} = g(z_{l-1}).
+				gPrime := activationDiff.Derivative(result.Zs[l-1])
+				for i := 0; i < prevDelta.Len(); i++ {
+					// in-place elementwise multiply: prevDelta *= gprime
+					// todo: consider an inplace method on ActivationDifferentiator to reduce allocations
+					prevDelta.SetVec(i, prevDelta.AtVec(i)*gPrime.AtVec(i))
+				}
+
 				delta = prevDelta
 			}
 		}
