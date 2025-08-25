@@ -316,7 +316,7 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) er
 			}
 
 			if l > 0 {
-				// Compute delta for previous layer: delta = W^T * delta
+				// Compute delta for previous layer: prevDelta = (W^{(l)})ᵀ * delta^{(l)}
 				prevDelta := mat.NewVecDense(nn.Layers[l-1].Size, nil)
 				prevDelta.MulVec(nn.Weights[l].T(), delta)
 
@@ -326,16 +326,16 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) er
 					return fmt.Errorf("no ActivationDifferentiator defined on layer %d", l-1)
 				}
 
-				// Backprop step: delta_{l-1} = (W_l^T * delta_l) ⊙ g'(z_{l-1})
-				// Multiply by the activation derivative: prevDelta ⊙= g'(z_{l-1})
-				// where z_{l-1} are the pre-activations and a_{l-1} = g(z_{l-1}).
+				// Backprop step: delta_{l-1} = (W_l^T * delta_l) ⊙ σ'(z_{l-1})
+				// Multiply by the activation derivative: prevDelta ⊙= σ'(z_{l-1})
+				// where z_{l-1} are the pre-activations and a_{l-1} = σ(z_{l-1}).
 				gPrime := activationDiff.Derivative(result.Zs[l-1])
-				for i := range prevDelta.Len() {
-					// in-place elementwise multiply: prevDelta *= gprime
-					// todo: consider an inplace method on ActivationDifferentiator to reduce allocations
-					prevDelta.SetVec(i, prevDelta.AtVec(i)*gPrime.AtVec(i))
-				}
 
+				// In-place Hadamard product (element-wise multiply): prevDelta = prevDelta ⊙ g'(z_{l-1})
+				prevDelta.MulElemVec(prevDelta, gPrime)
+
+				// In the end, this does:
+				// δ^{(l−1)} = (W^{(l)})ᵀ δ^{(l)} ⊙ σ′(z^{(l−1)})
 				delta = prevDelta
 			}
 		}
