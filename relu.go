@@ -17,12 +17,12 @@ func (ReLU) Activate(z *mat.VecDense) *mat.VecDense {
 	return a
 }
 
-// reluDerivative computes the derivative of the ReLU function for a slice of float64s
+// Derivative computes the derivative of the ReLU function for a slice of float64s.
 func (ReLU) Derivative(z *mat.VecDense) *mat.VecDense {
 	derivatives := mat.NewVecDense(z.Len(), nil)
 	for i := 0; i < z.Len(); i++ {
 		val := z.AtVec(i)
-		if val >= 0 {
+		if val > 0 {
 			derivatives.SetVec(i, 1) // derivative is 1 for non-negative inputs
 		}
 		// derivative is 0 for negative inputs
