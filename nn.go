@@ -68,9 +68,10 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 		d := make([]float64, rows*cols)
 		for i := range rc {
 			// Xavier initialization: Weights are initialized to small random values
-			// scaled by the inverse of the square root of the number of neurons in the previous layer.
+			// scaled by the square root of 2/fan_in for ReLU, or sqrt(1/fan_in) for other activations.
 			// This helps maintain the variance of activations and gradients, promoting stable training.
-			d[i] = rand.Float64()*2/float64(previousSize) - 1/float64(previousSize)
+			scale := math.Sqrt(2.0 / float64(previousSize)) // He initialization for ReLU
+			d[i] = (rand.Float64()*2 - 1) * scale
 		}
 		nn.Weights[l] = mat.NewDense(rows, cols, d)
 
