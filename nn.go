@@ -86,12 +86,6 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 	}
 }
 
-func clipVec(v *mat.VecDense) {
-	for i := range v.Len() {
-		v.SetVec(i, clipValue(v.AtVec(i)))
-	}
-}
-
 func clipValue(v float64) float64 {
 	const maxFloat64 = 1.7976931348623157e+308  // Maximum positive value for a float64
 	const minFloat64 = -1.7976931348623157e+308 // Minimum negative value for a float64
@@ -113,7 +107,6 @@ func (nn *NeuralNetwork) FeedForward(input *mat.VecDense) *mat.VecDense {
 	for l := range nn.Layers {
 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
 		a = nn.Layers[l].ActivationFunction.Activate(z)
-		clipVec(a) // Clip the activation values
 	}
 	return a
 }
@@ -160,7 +153,6 @@ func (nn *NeuralNetwork) FeedForwardWithCapture(input *mat.VecDense) ForwardResu
 	for l := range nn.Layers {
 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
 		a = nn.Layers[l].ActivationFunction.Activate(z)
-		clipVec(a)
 		zs[l] = z
 		as[l+1] = a
 	}
@@ -195,7 +187,7 @@ func (nn *NeuralNetwork) Cost(inputs, expected []*mat.VecDense) (float64, error)
 	var totalLoss float64
 	for i := range inputs {
 		pred := nn.FeedForward(inputs[i])
-		loss, err := CrossEntropyLoss(pred, expected[i])
+		loss, err := CategoricalCrossEntropyProb(pred, expected[i])
 		if err != nil {
 			return 0, err
 		}
