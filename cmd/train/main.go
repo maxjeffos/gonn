@@ -170,10 +170,13 @@ func runTraining(cmd *cobra.Command, args []string) error {
 
 	// Show improvement
 	fmt.Println()
-	fmt.Printf("Training cost improvement: %.6f -> %.6f (%.6f)\n",
-		initTrainingCost, finalTrainingCost, initTrainingCost-finalTrainingCost)
-	fmt.Printf("Test cost improvement: %.6f -> %.6f (%.6f)\n",
-		initTestCost, finalTestCost, initTestCost-finalTestCost)
+	trainCostImprovementPercent := ((initTrainingCost - finalTrainingCost) / initTrainingCost) * 100
+	fmt.Printf("Training cost improvement: %.6f -> %.6f (down by %.6f or %.2f%%)\n",
+		initTrainingCost, finalTrainingCost, initTrainingCost-finalTrainingCost, trainCostImprovementPercent)
+
+	testCostImprovementPercent := ((initTestCost - finalTestCost) / initTestCost) * 100
+	fmt.Printf("Test cost improvement: %.6f -> %.6f (down by %.6f or %.2f%%)\n",
+		initTestCost, finalTestCost, initTestCost-finalTestCost, testCostImprovementPercent)
 
 	return nil
 }
