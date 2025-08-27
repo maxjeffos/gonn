@@ -50,7 +50,7 @@ func (opt *MutAdamOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGr
 	opt.t++
 	beta1T := math.Pow(opt.beta1, float64(opt.t))
 	beta2T := math.Pow(opt.beta2, float64(opt.t))
-	lrT := opt.learningRate * math.Sqrt(1-beta2T) / (1 - beta1T)
+	lrT := opt.learningRate
 
 	for l := range nn.Weights {
 		for i := 0; i < nn.Weights[l].RawMatrix().Rows; i++ {

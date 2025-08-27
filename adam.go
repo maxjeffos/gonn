@@ -56,7 +56,7 @@ func (opt *AdamOptimizer) UpdateWeightsAndBiases(
 	opt.t++
 	beta1T := math.Pow(opt.beta1, float64(opt.t))
 	beta2T := math.Pow(opt.beta2, float64(opt.t))
-	lrT := opt.learningRate * math.Sqrt(1-beta2T) / (1 - beta1T)
+	lrT := opt.learningRate
 
 	newWeights := make([]*mat.Dense, len(weights))
 	newBiases := make([]*mat.VecDense, len(biases))
