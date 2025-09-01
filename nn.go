@@ -10,17 +10,31 @@ import (
 
 type NeuralNetwork struct {
 	// InputSize is the size of (num neurons in) the input layer
-	InputSize    int
-	Layers       []LayerInfo
-	Weights      []*mat.Dense
+	InputSize int
+	// TrainableLayers contains all layers with trainable parameters (hidden + output layers).
+	// TrainableLayers[i] corresponds to Weights[i] and Biases[i].
+	// Weights[i] transforms the previous layer's outputs into TrainableLayers[i]'s inputs.
+	// For i=0: Weights[0] transforms input layer (size InputSize) → TrainableLayers[0]
+	// For i>0: Weights[i] transforms TrainableLayers[i-1] → TrainableLayers[i]
+	TrainableLayers []LayerInfo
+	// Weights[i] are the connection weights from the previous layer to TrainableLayers[i].
+	// Same length as TrainableLayers. Weights[i] has shape (TrainableLayers[i].Size, previousLayerSize).
+	Weights []*mat.Dense
+	// Biases[i] are the bias values for TrainableLayers[i].
+	// Same length as TrainableLayers. Biases[i] has length TrainableLayers[i].Size.
 	Biases       []*mat.VecDense
 	MutOptimizer MutOptimizer
 	Optimizer    Optimizer
 }
 
+// LayerInfo defines a layer that receives inputs from the previous layer.
+// Each LayerInfo corresponds to weights/biases that transform the previous layer's
+// outputs into this layer's inputs, then applies an activation function.
+// The input layer has NO LayerInfo since it just holds raw data.
 type LayerInfo struct {
+	// Size is the number of neurons in this layer
 	Size int
-	// Activator is nil for the input (0th) layer
+	// ActivationFunction applies the activation function to this layer's pre-activations (z values)
 	ActivationFunction Activator
 }
 
@@ -32,8 +46,8 @@ type Coster interface {
 // NewNeuralNetwork creates a new NeuralNetwork
 func NewNeuralNetwork(inputSize int, hiddenLayers []LayerInfo, outputLayer LayerInfo, initBiases bool) *NeuralNetwork {
 	nn := &NeuralNetwork{
-		InputSize: inputSize,
-		Layers:    append(hiddenLayers, outputLayer),
+		InputSize:       inputSize,
+		TrainableLayers: append(hiddenLayers, outputLayer),
 	}
 
 	// Initialize weights and biases
@@ -45,18 +59,18 @@ func NewNeuralNetwork(inputSize int, hiddenLayers []LayerInfo, outputLayer Layer
 // Initialize weights and biases with Xavier initialization for weights
 // and optional initialization for biases
 func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
-	nn.Weights = make([]*mat.Dense, len(nn.Layers))
-	nn.Biases = make([]*mat.VecDense, len(nn.Layers))
+	nn.Weights = make([]*mat.Dense, len(nn.TrainableLayers))
+	nn.Biases = make([]*mat.VecDense, len(nn.TrainableLayers))
 
-	for l := 0; l < len(nn.Layers); l++ {
+	for l := 0; l < len(nn.TrainableLayers); l++ {
 		// Determine the size of the previous layer
 		previousSize := nn.InputSize
 		if l > 0 {
-			previousSize = nn.Layers[l-1].Size
+			previousSize = nn.TrainableLayers[l-1].Size
 		}
 
 		// Initialize weight matrix for the current layer
-		rows := nn.Layers[l].Size
+		rows := nn.TrainableLayers[l].Size
 		cols := previousSize
 		// nn.Weights[l] = Matrix{
 		// 	data: make([][]float64, rows),
@@ -76,7 +90,7 @@ func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
 		nn.Weights[l] = mat.NewDense(rows, cols, d)
 
 		// Initialize bias vector for the current layer
-		biases := mat.NewVecDense(nn.Layers[l].Size, nil)
+		biases := mat.NewVecDense(nn.TrainableLayers[l].Size, nil)
 		if initBiases {
 			for i := range biases.Len() {
 				biases.SetVec(i, rand.Float64()*0.01) // Small random values
@@ -104,9 +118,9 @@ func clipValue(v float64) float64 {
 
 func (nn *NeuralNetwork) FeedForward(input *mat.VecDense) *mat.VecDense {
 	a := input
-	for l := range nn.Layers {
+	for l := range nn.TrainableLayers {
 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
-		a = nn.Layers[l].ActivationFunction.Activate(z)
+		a = nn.TrainableLayers[l].ActivationFunction.Activate(z)
 	}
 	return a
 }
@@ -146,13 +160,13 @@ type ForwardResult struct {
 
 func (nn *NeuralNetwork) FeedForwardWithCapture(input *mat.VecDense) ForwardResult {
 	a := input
-	zs := make([]*mat.VecDense, len(nn.Layers))
-	as := make([]*mat.VecDense, len(nn.Layers)+1)
+	zs := make([]*mat.VecDense, len(nn.TrainableLayers))
+	as := make([]*mat.VecDense, len(nn.TrainableLayers)+1)
 	as[0] = input
 
-	for l := range nn.Layers {
+	for l := range nn.TrainableLayers {
 		z := nn.computeZ(a, nn.Weights[l], nn.Biases[l])
-		a = nn.Layers[l].ActivationFunction.Activate(z)
+		a = nn.TrainableLayers[l].ActivationFunction.Activate(z)
 		zs[l] = z
 		as[l+1] = a
 	}
@@ -278,8 +292,8 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) er
 		// Compute output layer error
 		// Note that this is a special case when using Softmax + Cross-Entropy Loss.
 		// In this case, ∂L/∂z = a - y, where a is the output activation vector, and y is the correct/target training value.
-		outputLayerIndex := len(nn.Layers) - 1
-		outputError := mat.NewVecDense(nn.Layers[outputLayerIndex].Size, nil)
+		outputLayerIndex := len(nn.TrainableLayers) - 1
+		outputError := mat.NewVecDense(nn.TrainableLayers[outputLayerIndex].Size, nil)
 		for j := range outputError.Len() {
 			outputError.SetVec(j, result.As[outputLayerIndex+1].AtVec(j)-expected.AtVec(j))
 		}
@@ -310,11 +324,11 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) er
 
 			if l > 0 {
 				// Compute delta for previous layer: prevDelta = (W^{(l)})ᵀ * delta^{(l)}
-				prevDelta := mat.NewVecDense(nn.Layers[l-1].Size, nil)
+				prevDelta := mat.NewVecDense(nn.TrainableLayers[l-1].Size, nil)
 				prevDelta.MulVec(nn.Weights[l].T(), delta)
 
 				// todo: this will panic if the layer has a nil ActivationDifferentiator. Consider returning an error instead.
-				activationDiff, ok := nn.Layers[l-1].ActivationFunction.(ActivationDifferentiator)
+				activationDiff, ok := nn.TrainableLayers[l-1].ActivationFunction.(ActivationDifferentiator)
 				if !ok {
 					return fmt.Errorf("no ActivationDifferentiator defined on layer %d", l-1)
 				}
