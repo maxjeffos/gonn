@@ -43,7 +43,7 @@ func Test_NeuralNetworkTrainingIntegration_Full(t *testing.T) {
 	)
 
 	// Initialize Adam optimizer
-	nn.Optimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
+	nn.MutOptimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
 
 	// Calculate initial costs
 	initialTrainCost, err := nn.Cost(trainImages, trainLabels)
@@ -132,7 +132,7 @@ func Test_NeuralNetworkTrainingIntegration_Batch(t *testing.T) {
 	)
 
 	// Initialize Adam optimizer
-	nn.Optimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
+	nn.MutOptimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
 
 	// Calculate initial costs
 	initialTrainCost, err := nn.Cost(trainImages, trainLabels)

@@ -4,11 +4,6 @@ import (
 	"gonum.org/v1/gonum/mat"
 )
 
-// type Optimizer interface {
-// 	UpdateWeights(nn *NeuralNetwork, grad [][][]float32)
-// 	UpdateBiases(nn *NeuralNetwork, grad [][]float32)
-// }
-
 type MutOptimizer interface {
 	UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad []*mat.Dense, biasesGrad []*mat.VecDense)
 }

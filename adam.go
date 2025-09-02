@@ -54,12 +54,7 @@ func NewAdamOptimizer(weightShapes []*mat.Dense, biasShapes []*mat.VecDense, lea
 	}
 }
 
-func (opt *AdamOptimizer) UpdateWeightsAndBiases(
-	weights []*mat.Dense,
-	biases []*mat.VecDense,
-	weightsGrad []*mat.Dense,
-	biasesGrad []*mat.VecDense,
-) ([]*mat.Dense, []*mat.VecDense) {
+func (opt *AdamOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad []*mat.Dense, biasesGrad []*mat.VecDense) {
 	// Advance rolling powers (β^t) once per step
 	opt.beta1T *= opt.beta1 // β1^t
 	opt.beta2T *= opt.beta2 // β2^t
@@ -72,19 +67,15 @@ func (opt *AdamOptimizer) UpdateWeightsAndBiases(
 
 	lr := opt.learningRate
 
-	newWeights := make([]*mat.Dense, len(weights))
-	newBiases := make([]*mat.VecDense, len(biases))
-
 	var wg sync.WaitGroup
 
 	// Parallelize weight updates
-	for l := range weights {
+	for l := range nn.Weights {
 		wg.Add(1)
 		go func(l int) {
 			defer wg.Done()
-			newWeights[l] = mat.NewDense(weights[l].RawMatrix().Rows, weights[l].RawMatrix().Cols, nil)
-			for i := 0; i < weights[l].RawMatrix().Rows; i++ {
-				for j := 0; j < weights[l].RawMatrix().Cols; j++ {
+			for i := 0; i < nn.Weights[l].RawMatrix().Rows; i++ {
+				for j := 0; j < nn.Weights[l].RawMatrix().Cols; j++ {
 					g := weightsGrad[l].At(i, j)
 					m := opt.beta1*opt.firstMomentWeights[l].At(i, j) + oneMinusBeta1*g
 					v := opt.beta2*opt.secondMomentWeights[l].At(i, j) + oneMinusBeta2*g*g
@@ -96,19 +87,18 @@ func (opt *AdamOptimizer) UpdateWeightsAndBiases(
 					vHat := v / oneMinusBeta2T
 
 					update := lr * mHat / (math.Sqrt(vHat) + opt.epsilon)
-					newWeights[l].Set(i, j, weights[l].At(i, j)-update)
+					nn.Weights[l].Set(i, j, nn.Weights[l].At(i, j)-update)
 				}
 			}
 		}(l)
 	}
 
 	// Parallelize bias updates
-	for l := range biases {
+	for l := range nn.Biases {
 		wg.Add(1)
 		go func(l int) {
 			defer wg.Done()
-			newBiases[l] = mat.NewVecDense(biases[l].Len(), nil)
-			for i := 0; i < biases[l].Len(); i++ {
+			for i := 0; i < nn.Biases[l].Len(); i++ {
 				g := biasesGrad[l].AtVec(i)
 				m := opt.beta1*opt.firstMomentBiases[l].AtVec(i) + oneMinusBeta1*g
 				v := opt.beta2*opt.secondMomentBiases[l].AtVec(i) + oneMinusBeta2*g*g
@@ -120,11 +110,10 @@ func (opt *AdamOptimizer) UpdateWeightsAndBiases(
 				vHat := v / oneMinusBeta2T
 
 				update := lr * mHat / (math.Sqrt(vHat) + opt.epsilon)
-				newBiases[l].SetVec(i, biases[l].AtVec(i)-update)
+				nn.Biases[l].SetVec(i, nn.Biases[l].AtVec(i)-update)
 			}
 		}(l)
 	}
 
 	wg.Wait()
-	return newWeights, newBiases
 }
