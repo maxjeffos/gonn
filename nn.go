@@ -19,6 +19,15 @@ type NeuralNetwork struct {
 	MutOptimizer    MutOptimizer
 }
 
+// LayerSpec specifies the configuration for a layer (size and activation function).
+// This is used when constructing a neural network to specify what layers you want.
+type LayerSpec struct {
+	// Size is the number of neurons in this layer
+	Size int
+	// ActivationFunction applies the activation function to this layer's pre-activations (z values)
+	ActivationFunction Activator
+}
+
 // TrainableLayer defines a layer that receives inputs from the previous layer.
 // Each TrainableLayer corresponds to weights/biases that transform the previous layer's
 // outputs into this layer's inputs, then applies an activation function.
@@ -42,10 +51,22 @@ type Coster interface {
 }
 
 // NewNeuralNetwork creates a new NeuralNetwork
-func NewNeuralNetwork(inputSize int, hiddenLayers []TrainableLayer, outputLayer TrainableLayer, initBiases bool) *NeuralNetwork {
+func NewNeuralNetwork(inputSize int, hiddenLayers []LayerSpec, outputLayer LayerSpec, initBiases bool) *NeuralNetwork {
+	// Create TrainableLayer objects from LayerSpec
+	allLayerSpecs := append(hiddenLayers, outputLayer)
+	trainableLayers := make([]TrainableLayer, len(allLayerSpecs))
+
+	for i, spec := range allLayerSpecs {
+		trainableLayers[i] = TrainableLayer{
+			Size:               spec.Size,
+			ActivationFunction: spec.ActivationFunction,
+			// Weights and Biases will be initialized below
+		}
+	}
+
 	nn := &NeuralNetwork{
 		InputSize:       inputSize,
-		TrainableLayers: append(hiddenLayers, outputLayer),
+		TrainableLayers: trainableLayers,
 	}
 
 	// Initialize weights and biases
