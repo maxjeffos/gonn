@@ -76,11 +76,11 @@ func runTraining(cmd *cobra.Command, args []string) error {
 
 	// Create neural network
 	relu := gonn.ReLU{}
-	hiddenLayers := []gonn.TrainableLayer{
+	hiddenLayers := []gonn.LayerSpec{
 		{Size: 128, ActivationFunction: relu},
 		{Size: 64, ActivationFunction: relu},
 	}
-	outputLayer := gonn.TrainableLayer{Size: 10, ActivationFunction: gonn.Softmax{}}
+	outputLayer := gonn.LayerSpec{Size: 10, ActivationFunction: gonn.Softmax{}}
 	nn := gonn.NewNeuralNetwork(
 		784,          // input size
 		hiddenLayers, // hidden layers
