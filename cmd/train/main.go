@@ -118,9 +118,9 @@ func runTraining(cmd *cobra.Command, args []string) error {
 
 	// Initialize optimizer
 	if optimizer == "adam" {
-		nn.Optimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, float64(learningRate), 0.9, 0.999, 1e-8)
+		nn.MutOptimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, learningRate, 0.9, 0.999, 1e-8)
 	} else {
-		nn.MutOptimizer = gonn.NewMutStandardOptimizer(float64(learningRate))
+		nn.MutOptimizer = gonn.NewMutStandardOptimizer(learningRate)
 	}
 
 	// Calculate and show initial costs

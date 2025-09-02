@@ -24,7 +24,6 @@ type NeuralNetwork struct {
 	// Same length as TrainableLayers. Biases[i] has length TrainableLayers[i].Size.
 	Biases       []*mat.VecDense
 	MutOptimizer MutOptimizer
-	Optimizer    Optimizer
 }
 
 // LayerInfo defines a layer that receives inputs from the previous layer.
@@ -365,11 +364,7 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) er
 	}
 
 	// Apply the averaged gradients once
-	if nn.Optimizer != nil {
-		newWeights, newBiases := nn.Optimizer.UpdateWeightsAndBiases(nn.Weights, nn.Biases, accumulatedGradWeights, accumulatedGradBiases)
-		nn.Weights = newWeights
-		nn.Biases = newBiases
-	} else if nn.MutOptimizer != nil {
+	if nn.MutOptimizer != nil {
 		nn.MutOptimizer.UpdateWeightsAndBiases(nn, accumulatedGradWeights, accumulatedGradBiases)
 	}
 
