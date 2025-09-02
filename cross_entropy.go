@@ -15,7 +15,7 @@ func CategoricalCrossEntropyProb(prob, target *mat.VecDense) (float64, error) {
 	const eps = 1e-15
 	var loss float64
 
-	for i := 0; i < prob.Len(); i++ {
+	for i := range prob.Len() {
 		t := target.AtVec(i)
 		if t == 0 {
 			// fast path for one-hot
@@ -48,7 +48,7 @@ func BinaryCrossEntropyLossProb(predicted, target *mat.VecDense) (float64, error
 	eps := 1e-15
 	var loss float64
 
-	for i := 0; i < predicted.Len(); i++ {
+	for i := range predicted.Len() {
 		p := predicted.AtVec(i)
 		t := target.AtVec(i)
 		if p < 0 || p > 1 {
