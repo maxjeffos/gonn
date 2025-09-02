@@ -30,11 +30,11 @@ func Test_NeuralNetworkTrainingIntegration_Full(t *testing.T) {
 
 	// Create neural network with same architecture as cmd programs
 	relu := gonn.ReLU{}
-	hiddenLayers := []gonn.LayerInfo{
+	hiddenLayers := []gonn.TrainableLayer{
 		{Size: 128, ActivationFunction: relu},
 		{Size: 64, ActivationFunction: relu},
 	}
-	outputLayer := gonn.LayerInfo{Size: 10, ActivationFunction: gonn.Softmax{}}
+	outputLayer := gonn.TrainableLayer{Size: 10, ActivationFunction: gonn.Softmax{}}
 	nn := gonn.NewNeuralNetwork(
 		784,          // input size
 		hiddenLayers, // hidden layers
@@ -43,7 +43,7 @@ func Test_NeuralNetworkTrainingIntegration_Full(t *testing.T) {
 	)
 
 	// Initialize Adam optimizer
-	nn.MutOptimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
+	nn.MutOptimizer = gonn.NewAdamOptimizer(nn.WeightShapes(), nn.BiasShapes(), 0.001, 0.9, 0.999, 1e-8)
 
 	// Calculate initial costs
 	initialTrainCost, err := nn.Cost(trainImages, trainLabels)
@@ -119,11 +119,11 @@ func Test_NeuralNetworkTrainingIntegration_Batch(t *testing.T) {
 
 	// Create neural network with same architecture as cmd programs
 	relu := gonn.ReLU{}
-	hiddenLayers := []gonn.LayerInfo{
+	hiddenLayers := []gonn.TrainableLayer{
 		{Size: 128, ActivationFunction: relu},
 		{Size: 64, ActivationFunction: relu},
 	}
-	outputLayer := gonn.LayerInfo{Size: 10, ActivationFunction: gonn.Softmax{}}
+	outputLayer := gonn.TrainableLayer{Size: 10, ActivationFunction: gonn.Softmax{}}
 	nn := gonn.NewNeuralNetwork(
 		784,          // input size
 		hiddenLayers, // hidden layers
@@ -132,7 +132,7 @@ func Test_NeuralNetworkTrainingIntegration_Batch(t *testing.T) {
 	)
 
 	// Initialize Adam optimizer
-	nn.MutOptimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, 0.001, 0.9, 0.999, 1e-8)
+	nn.MutOptimizer = gonn.NewAdamOptimizer(nn.WeightShapes(), nn.BiasShapes(), 0.001, 0.9, 0.999, 1e-8)
 
 	// Calculate initial costs
 	initialTrainCost, err := nn.Cost(trainImages, trainLabels)
