@@ -23,19 +23,19 @@ type AdamOptimizer struct {
 	beta2T float64
 }
 
-func NewAdamOptimizer(weightShapes []*mat.Dense, biasShapes []*mat.VecDense, learningRate, beta1, beta2, epsilon float64) *AdamOptimizer {
+func NewAdamOptimizer(weightShapes []MatrixDims, biasShapes []int, learningRate, beta1, beta2, epsilon float64) *AdamOptimizer {
 	firstMomentWeights := make([]*mat.Dense, len(weightShapes))
 	secondMomentWeights := make([]*mat.Dense, len(weightShapes))
 	for i := range weightShapes {
-		firstMomentWeights[i] = mat.NewDense(weightShapes[i].RawMatrix().Rows, weightShapes[i].RawMatrix().Cols, nil)
-		secondMomentWeights[i] = mat.NewDense(weightShapes[i].RawMatrix().Rows, weightShapes[i].RawMatrix().Cols, nil)
+		firstMomentWeights[i] = mat.NewDense(weightShapes[i].Rows, weightShapes[i].Cols, nil)
+		secondMomentWeights[i] = mat.NewDense(weightShapes[i].Rows, weightShapes[i].Cols, nil)
 	}
 
 	firstMomentBiases := make([]*mat.VecDense, len(biasShapes))
 	secondMomentBiases := make([]*mat.VecDense, len(biasShapes))
 	for i := range biasShapes {
-		firstMomentBiases[i] = mat.NewVecDense(biasShapes[i].Len(), nil)
-		secondMomentBiases[i] = mat.NewVecDense(biasShapes[i].Len(), nil)
+		firstMomentBiases[i] = mat.NewVecDense(biasShapes[i], nil)
+		secondMomentBiases[i] = mat.NewVecDense(biasShapes[i], nil)
 	}
 
 	return &AdamOptimizer{
@@ -70,12 +70,12 @@ func (opt *AdamOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad 
 	var wg sync.WaitGroup
 
 	// Parallelize weight updates
-	for l := range nn.Weights {
+	for l := range nn.TrainableLayers {
 		wg.Add(1)
 		go func(l int) {
 			defer wg.Done()
-			for i := 0; i < nn.Weights[l].RawMatrix().Rows; i++ {
-				for j := 0; j < nn.Weights[l].RawMatrix().Cols; j++ {
+			for i := 0; i < nn.TrainableLayers[l].Weights.RawMatrix().Rows; i++ {
+				for j := 0; j < nn.TrainableLayers[l].Weights.RawMatrix().Cols; j++ {
 					g := weightsGrad[l].At(i, j)
 					m := opt.beta1*opt.firstMomentWeights[l].At(i, j) + oneMinusBeta1*g
 					v := opt.beta2*opt.secondMomentWeights[l].At(i, j) + oneMinusBeta2*g*g
@@ -87,18 +87,18 @@ func (opt *AdamOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad 
 					vHat := v / oneMinusBeta2T
 
 					update := lr * mHat / (math.Sqrt(vHat) + opt.epsilon)
-					nn.Weights[l].Set(i, j, nn.Weights[l].At(i, j)-update)
+					nn.TrainableLayers[l].Weights.Set(i, j, nn.TrainableLayers[l].Weights.At(i, j)-update)
 				}
 			}
 		}(l)
 	}
 
 	// Parallelize bias updates
-	for l := range nn.Biases {
+	for l := range nn.TrainableLayers {
 		wg.Add(1)
 		go func(l int) {
 			defer wg.Done()
-			for i := 0; i < nn.Biases[l].Len(); i++ {
+			for i := 0; i < nn.TrainableLayers[l].Biases.Len(); i++ {
 				g := biasesGrad[l].AtVec(i)
 				m := opt.beta1*opt.firstMomentBiases[l].AtVec(i) + oneMinusBeta1*g
 				v := opt.beta2*opt.secondMomentBiases[l].AtVec(i) + oneMinusBeta2*g*g
@@ -110,7 +110,7 @@ func (opt *AdamOptimizer) UpdateWeightsAndBiases(nn *NeuralNetwork, weightsGrad 
 				vHat := v / oneMinusBeta2T
 
 				update := lr * mHat / (math.Sqrt(vHat) + opt.epsilon)
-				nn.Biases[l].SetVec(i, nn.Biases[l].AtVec(i)-update)
+				nn.TrainableLayers[l].Biases.SetVec(i, nn.TrainableLayers[l].Biases.AtVec(i)-update)
 			}
 		}(l)
 	}

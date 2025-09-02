@@ -76,11 +76,11 @@ func runTraining(cmd *cobra.Command, args []string) error {
 
 	// Create neural network
 	relu := gonn.ReLU{}
-	hiddenLayers := []gonn.LayerInfo{
+	hiddenLayers := []gonn.TrainableLayer{
 		{Size: 128, ActivationFunction: relu},
 		{Size: 64, ActivationFunction: relu},
 	}
-	outputLayer := gonn.LayerInfo{Size: 10, ActivationFunction: gonn.Softmax{}}
+	outputLayer := gonn.TrainableLayer{Size: 10, ActivationFunction: gonn.Softmax{}}
 	nn := gonn.NewNeuralNetwork(
 		784,          // input size
 		hiddenLayers, // hidden layers
@@ -118,7 +118,7 @@ func runTraining(cmd *cobra.Command, args []string) error {
 
 	// Initialize optimizer
 	if optimizer == "adam" {
-		nn.MutOptimizer = gonn.NewAdamOptimizer(nn.Weights, nn.Biases, learningRate, 0.9, 0.999, 1e-8)
+		nn.MutOptimizer = gonn.NewAdamOptimizer(nn.WeightShapes(), nn.BiasShapes(), learningRate, 0.9, 0.999, 1e-8)
 	} else {
 		nn.MutOptimizer = gonn.NewMutStandardOptimizer(learningRate)
 	}
