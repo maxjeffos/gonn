@@ -78,7 +78,7 @@ func NewNeuralNetwork(inputSize int, hiddenLayers []LayerSpec, outputLayer Layer
 // Initialize weights and biases with Xavier initialization for weights
 // and optional initialization for biases
 func (nn *NeuralNetwork) initializeWeightsAndBiases(initBiases bool) {
-	for l := 0; l < len(nn.TrainableLayers); l++ {
+	for l := range nn.TrainableLayers {
 		// Determine the size of the previous layer
 		previousSize := nn.InputSize
 		if l > 0 {
@@ -129,9 +129,9 @@ func clipValue(v float64) float64 {
 
 func (nn *NeuralNetwork) FeedForward(input *mat.VecDense) *mat.VecDense {
 	a := input
-	for l := range nn.TrainableLayers {
-		z := nn.computeZ(a, nn.TrainableLayers[l].Weights, nn.TrainableLayers[l].Biases)
-		a = nn.TrainableLayers[l].ActivationFunction.Activate(z)
+	for _, tl := range nn.TrainableLayers {
+		z := nn.computeZ(a, tl.Weights, tl.Biases)
+		a = tl.ActivationFunction.Activate(z)
 	}
 	return a
 }
