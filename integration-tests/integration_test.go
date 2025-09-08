@@ -64,7 +64,7 @@ func Test_NeuralNetworkTrainingIntegration_Full(t *testing.T) {
 	// Train for 3 epochs
 	epochs := 3
 	t.Logf("Training for %d epochs...", epochs)
-	nn.TrainFull(trainImages, trainLabels, epochs)
+	nn.TrainFull(trainImages, trainLabels, epochs, nil)
 
 	// Calculate final costs
 	finalTrainCost, err := nn.Cost(trainImages, trainLabels)
@@ -155,7 +155,7 @@ func Test_NeuralNetworkTrainingIntegration_Batch(t *testing.T) {
 	batchSize := 100
 	var valData gonn.ValidationData
 	t.Logf("Training for %d epochs with batch size %d...", epochs, batchSize)
-	nn.TrainMiniBatch(trainImages, trainLabels, epochs, batchSize, valData)
+	nn.TrainMiniBatch(trainImages, trainLabels, epochs, batchSize, valData, nil)
 
 	// Calculate final costs
 	finalTrainCost, err := nn.Cost(trainImages, trainLabels)

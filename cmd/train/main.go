@@ -11,12 +11,13 @@ import (
 )
 
 var (
-	trainingMode string
-	batchSize    int
-	epochs       int
-	samples      int
-	optimizer    string
-	learningRate float64
+	trainingMode        string
+	batchSize           int
+	epochs              int
+	samples             int
+	optimizer           string
+	learningRate        float64
+	optGradientChecking bool
 )
 
 var rootCmd = &cobra.Command{
@@ -33,6 +34,7 @@ func init() {
 	rootCmd.Flags().IntVar(&samples, "samples", 0, "Limit number of training samples (0 = use all)")
 	rootCmd.Flags().StringVar(&optimizer, "optimizer", "adam", "Optimizer type: 'adam' or 'standard'")
 	rootCmd.Flags().Float64Var(&learningRate, "learning-rate", 0.001, "Learning rate")
+	rootCmd.Flags().BoolVar(&optGradientChecking, "grad-check", false, "With gradient checking on each training epoch")
 }
 
 func runTraining(cmd *cobra.Command, args []string) error {
@@ -75,10 +77,11 @@ func runTraining(cmd *cobra.Command, args []string) error {
 	fmt.Println()
 
 	// Create neural network
-	relu := gonn.ReLU{}
+	hiddlenLayerActivationFn := gonn.ReLU{}
+
 	hiddenLayers := []gonn.LayerSpec{
-		{Size: 128, ActivationFunction: relu},
-		{Size: 64, ActivationFunction: relu},
+		{Size: 128, ActivationFunction: hiddlenLayerActivationFn},
+		{Size: 64, ActivationFunction: hiddlenLayerActivationFn},
 	}
 	outputLayer := gonn.LayerSpec{Size: 10, ActivationFunction: gonn.Softmax{}}
 	nn := gonn.NewNeuralNetwork(
@@ -137,16 +140,23 @@ func runTraining(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Initial test cost: %.6f\n", initTestCost)
 	fmt.Println()
 
+	var gradCheckCfg *gonn.GradCheckConfig
+	if optGradientChecking {
+		gradCheckCfg = &gonn.GradCheckConfig{
+			KinkAware: true, // true for ReLU
+		}
+	}
+
 	// Train the neural network
 	fmt.Printf("Starting %s training...\n", trainingMode)
 	if trainingMode == "full" {
-		err := nn.TrainFull(trainImages, trainLabels, epochs)
+		err := nn.TrainFull(trainImages, trainLabels, epochs, gradCheckCfg)
 		if err != nil {
 			return fmt.Errorf("error in TrainFull: %w", err)
 		}
 	} else {
 		var valData gonn.ValidationData
-		err := nn.TrainMiniBatch(trainImages, trainLabels, epochs, batchSize, valData)
+		err := nn.TrainMiniBatch(trainImages, trainLabels, epochs, batchSize, valData, gradCheckCfg)
 		if err != nil {
 			return fmt.Errorf("error in TrainFull: %w", err)
 		}

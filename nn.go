@@ -1,12 +1,37 @@
 package gonn
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"log"
 	"math"
 	"math/rand/v2"
+	"os"
+	"time"
 
 	"gonum.org/v1/gonum/mat"
 )
+
+var (
+	// eps (short for epsilon) is used in gradient checking
+	eps = 1e-4 // 10^-4 = 0.0001
+
+	// debugTiming enables detailed timing output for performance analysis
+	debugTiming = false
+
+	// debugLogger is used for timing output when debugTiming is enabled
+	debugLogger = createDebugLogger()
+)
+
+// createDebugLogger creates a logger that outputs to stdout when debugging is enabled,
+// or discards output when disabled
+func createDebugLogger() *log.Logger {
+	if debugTiming {
+		return log.New(os.Stdout, "", 0) // No timestamp prefix for cleaner output
+	}
+	return log.New(io.Discard, "", 0)
+}
 
 type NeuralNetwork struct {
 	// InputSize is the size of (num neurons in) the input layer
@@ -237,9 +262,22 @@ func (nn *NeuralNetwork) Cost(inputs, expected []*mat.VecDense) (float64, error)
 	}
 
 	var totalLoss float64
+	var totalFeedForwardTime time.Duration
+	var totalLossTime time.Duration
+
+	costStart := time.Now()
+
 	for i := range inputs {
+		ffStart := time.Now()
 		pred := nn.FeedForward(inputs[i])
+		ffTime := time.Since(ffStart)
+		totalFeedForwardTime += ffTime
+
+		lossStart := time.Now()
 		loss, err := CategoricalCrossEntropyProb(pred, expected[i])
+		lossTime := time.Since(lossStart)
+		totalLossTime += lossTime
+
 		if err != nil {
 			return 0, err
 		}
@@ -254,6 +292,11 @@ func (nn *NeuralNetwork) Cost(inputs, expected []*mat.VecDense) (float64, error)
 			panic("NaN")
 		}
 	}
+
+	totalCostTime := time.Since(costStart)
+	debugLogger.Printf("    Cost breakdown: total=%v, feedforward=%v (%.1f%%), loss=%v (%.1f%%), samples=%d\n",
+		totalCostTime, totalFeedForwardTime, float64(totalFeedForwardTime)/float64(totalCostTime)*100,
+		totalLossTime, float64(totalLossTime)/float64(totalCostTime)*100, len(inputs))
 
 	return totalLoss / float64(len(inputs)), nil
 }
@@ -300,7 +343,10 @@ func shuffle(data, labels []*mat.VecDense) {
 //
 // The batch can be any size from 1 (single sample) to the full dataset.
 // Returns immediately if the batch is empty.
-func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) error {
+//
+// If gradCheckCfg is nil, gradient checking is disabled. Otherwise, gradient checking
+// is performed using the configuration specified in gradCheckCfg.
+func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense, gradCheckCfg *GradCheckConfig) error {
 	if len(trainImages) == 0 {
 		return nil
 	}
@@ -402,12 +448,278 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) er
 		accumulatedGradBiases[l].ScaleVec(1.0/float64(batchSize), accumulatedGradBiases[l])
 	}
 
+	if gradCheckCfg != nil {
+		fmt.Println("begin gradient checking")
+
+		gradVec := nn.unrollGradients(accumulatedGradWeights, accumulatedGradBiases)
+
+		fmt.Println("computing approximateGradients (this may take a bit)...")
+		gradApprox, err := nn.approximateGradients(trainImages, trainLabels) // uses central diff with eps=1e-4
+		if err != nil {
+			return fmt.Errorf("approximating gradients in gradient check: %w", err)
+		}
+
+		cos := cosSim(gradVec, gradApprox)
+		scale := scaleRatio(gradVec, gradApprox)
+		rel, abs := relL2(gradVec, gradApprox)
+		fmt.Printf("cos=%.6f, scale=%.6f, relL2=%.3e\n", cos, scale, rel)
+		printLayerDiffs(gradVec, gradApprox, nn.layerSpans())
+
+		cosTol := 0.9999
+		absTol := 1e-12 // tiny absolute floor for zero-ish cases
+
+		if gradCheckCfg.KinkAware {
+			// ReLU-style default: loosen relative tol, allow larger rel if vectors align
+			relTol := math.Max(1e-6, 10*eps) // ~1e-3 for eps=1e-4
+			pass := (rel <= relTol) || (cos >= cosTol && rel <= 5e-3) || (abs <= absTol)
+			if !pass {
+				return fmt.Errorf("failed gradient check (kink-aware): relL2=%.3e (tol=%.3e), cos=%.6f (tol=%.4f)",
+					rel, relTol, cos, cosTol)
+			}
+		} else {
+			// Smooth activations (Softplus, etc.): be strict
+			relTol := 1e-6
+			pass := (rel <= relTol) || (abs <= absTol)
+			if !pass {
+				return fmt.Errorf("failed gradient check: relL2=%.3e (tol=%.3e)", rel, relTol)
+			}
+		}
+
+		fmt.Println("gradient check passed")
+	}
+
 	// Apply the averaged gradients once
 	if nn.MutOptimizer != nil {
 		nn.MutOptimizer.UpdateWeightsAndBiases(nn, accumulatedGradWeights, accumulatedGradBiases)
 	}
 
 	return nil
+}
+
+type GradCheckConfig struct {
+	KinkAware bool
+}
+
+func (nn *NeuralNetwork) layerSpans() [][2]int {
+	spans := make([][2]int, 0, len(nn.TrainableLayers)*2)
+	off := 0
+	for _, L := range nn.TrainableLayers {
+		r, c := L.Weights.Dims()
+		wN := r * c
+		spans = append(spans, [2]int{off, off + wN})
+		off += wN
+
+		bN := L.Biases.Len()
+		spans = append(spans, [2]int{off, off + bN})
+		off += bN
+	}
+	return spans
+}
+
+func printLayerDiffs(ga, gn *mat.VecDense, spans [][2]int) {
+	for i, s := range spans {
+		a := ga.SliceVec(s[0], s[1])
+		n := gn.SliceVec(s[0], s[1])
+		diff := mat.NewVecDense(s[1]-s[0], nil)
+		diff.SubVec(a, n)
+
+		na := mat.Norm(a, 2)
+		nb := mat.Norm(n, 2)
+		nd := mat.Norm(diff, 2)
+		rel := nd / math.Max(1, math.Max(na, nb))
+
+		// Even indices = weights for layer i/2, odd = biases
+		kind := "W"
+		li := i / 2
+		if i%2 == 1 {
+			kind = "b"
+		}
+		fmt.Printf("L%02d.%s: |ga|=%.3e |gn|=%.3e |diff|=%.3e rel=%.3e\n",
+			li, kind, na, nb, nd, rel)
+	}
+}
+
+func dot(a, b *mat.VecDense) float64 {
+	var s float64
+	for i := 0; i < a.Len(); i++ {
+		s += a.AtVec(i) * b.AtVec(i)
+	}
+	return s
+}
+
+func cosSim(a, b *mat.VecDense) float64 {
+	na, nb := mat.Norm(a, 2), mat.Norm(b, 2)
+	if na == 0 || nb == 0 {
+		return 0
+	}
+	return dot(a, b) / (na * nb)
+}
+
+func scaleRatio(a, b *mat.VecDense) float64 { // ≈ ||a||/||b||
+	return mat.Norm(a, 2) / math.Max(1e-12, mat.Norm(b, 2))
+}
+
+// relL2 returns (relativeL2, absL2) between vectors a and b.
+func relL2(a, b *mat.VecDense) (float64, float64) {
+	if a.Len() != b.Len() {
+		panic("relL2: length mismatch")
+	}
+	diff := mat.NewVecDense(a.Len(), nil)
+	diff.SubVec(a, b)
+
+	na := mat.Norm(a, 2)
+	nb := mat.Norm(b, 2)
+	nd := mat.Norm(diff, 2)
+
+	denom := math.Max(1.0, math.Max(na, nb))
+	return nd / denom, nd
+}
+
+// EuclideanDistance computes ||a - b||_2 via a temporary diff.
+func EuclideanDistance(a, b *mat.VecDense) (float64, error) {
+	if a == nil || b == nil || a.Len() != b.Len() {
+		return 0, errors.New("nil or length mismatch")
+	}
+	var diff mat.VecDense
+	diff.SubVec(a, b)              // diff = a - b
+	return mat.Norm(&diff, 2), nil // 2-norm (Euclidean) for vectors
+}
+
+func (nn *NeuralNetwork) approximateGradients(trainImages, trainLabels []*mat.VecDense) (*mat.VecDense, error) {
+	totalParams := nn.paramCount()
+	debugLogger.Printf("Starting gradient approximation for %d parameters...\n", totalParams)
+
+	gradApprox := make([]float64, totalParams)
+
+	// Get pointers to actual parameter locations for direct modification
+	startPointers := time.Now()
+	paramPtrs := nn.getParameterPointers()
+	pointersTime := time.Since(startPointers)
+	debugLogger.Printf("Getting parameter pointers took: %v\n", pointersTime)
+
+	var totalCostTime time.Duration
+	var totalModifyTime time.Duration
+
+	overallStart := time.Now()
+
+	for i, paramPtr := range paramPtrs {
+		if i%100 == 0 || i < 10 {
+			elapsed := time.Since(overallStart)
+			avgPerParam := elapsed / time.Duration(i+1)
+			remaining := avgPerParam * time.Duration(totalParams-i-1)
+			debugLogger.Printf("Processing parameter %d/%d (%.1f%%) - elapsed: %v, avg/param: %v, est remaining: %v\n",
+				i+1, totalParams, float64(i+1)/float64(totalParams)*100, elapsed, avgPerParam, remaining)
+		}
+
+		modifyStart := time.Now()
+		orig := *paramPtr
+
+		// Compute cost with parameter + eps
+		*paramPtr = orig + eps
+		modifyTime1 := time.Since(modifyStart)
+
+		costStart := time.Now()
+		costPlus, err := nn.Cost(trainImages, trainLabels)
+		costTime1 := time.Since(costStart)
+		if err != nil {
+			return nil, err
+		}
+
+		modifyStart2 := time.Now()
+		// Compute cost with parameter - eps
+		*paramPtr = orig - eps
+		modifyTime2 := time.Since(modifyStart2)
+
+		costStart2 := time.Now()
+		costMinus, err := nn.Cost(trainImages, trainLabels)
+		costTime2 := time.Since(costStart2)
+		if err != nil {
+			return nil, err
+		}
+
+		modifyStart3 := time.Now()
+		// Calculate gradient approximation
+		dApprox := (costPlus - costMinus) / (2 * eps)
+		gradApprox[i] = dApprox
+
+		// Restore original value
+		*paramPtr = orig
+		modifyTime3 := time.Since(modifyStart3)
+
+		totalCostTime += costTime1 + costTime2
+		totalModifyTime += modifyTime1 + modifyTime2 + modifyTime3
+
+		// Print detailed timing for first few parameters
+		if i < 3 {
+			debugLogger.Printf("  Param %d: modify=%v, cost1=%v, cost2=%v, total=%v\n",
+				i, modifyTime1+modifyTime2+modifyTime3, costTime1, costTime2, costTime1+costTime2)
+		}
+	}
+
+	totalElapsed := time.Since(overallStart)
+	debugLogger.Printf("Completed gradient approximation for all %d parameters\n", totalParams)
+	debugLogger.Printf("Total time: %v\n", totalElapsed)
+	debugLogger.Printf("Time breakdown: cost computations=%v (%.1f%%), modifications=%v (%.1f%%), other=%v\n",
+		totalCostTime, float64(totalCostTime)/float64(totalElapsed)*100,
+		totalModifyTime, float64(totalModifyTime)/float64(totalElapsed)*100,
+		totalElapsed-totalCostTime-totalModifyTime)
+
+	return mat.NewVecDense(len(gradApprox), gradApprox), nil
+}
+
+func (nn *NeuralNetwork) fromParams(params []float64) *NeuralNetwork {
+	// Create layer specs from existing layers
+	layerSpecs := make([]LayerSpec, len(nn.TrainableLayers))
+	for i, layer := range nn.TrainableLayers {
+		layerSpecs[i] = LayerSpec{
+			Size:               layer.Size,
+			ActivationFunction: layer.ActivationFunction,
+		}
+	}
+
+	// Create new neural network with same structure
+	newNN := &NeuralNetwork{
+		InputSize:       nn.InputSize,
+		TrainableLayers: make([]TrainableLayer, len(nn.TrainableLayers)),
+		MutOptimizer:    nn.MutOptimizer,
+	}
+
+	// Copy layer structure
+	for i, spec := range layerSpecs {
+		newNN.TrainableLayers[i] = TrainableLayer{
+			Size:               spec.Size,
+			ActivationFunction: spec.ActivationFunction,
+		}
+	}
+
+	// Populate weights and biases from params in the same order as unroll()
+	paramIndex := 0
+	for l := range newNN.TrainableLayers {
+		// Determine previous layer size for weight dimensions
+		previousSize := newNN.InputSize
+		if l > 0 {
+			previousSize = newNN.TrainableLayers[l-1].Size
+		}
+
+		// Set up weight matrix dimensions
+		rows := newNN.TrainableLayers[l].Size
+		cols := previousSize
+
+		// Extract weights from params
+		weightData := make([]float64, rows*cols)
+		copy(weightData, params[paramIndex:paramIndex+rows*cols])
+		newNN.TrainableLayers[l].Weights = mat.NewDense(rows, cols, weightData)
+		paramIndex += rows * cols
+
+		// Extract biases from params
+		biasSize := newNN.TrainableLayers[l].Size
+		biasData := make([]float64, biasSize)
+		copy(biasData, params[paramIndex:paramIndex+biasSize])
+		newNN.TrainableLayers[l].Biases = mat.NewVecDense(biasSize, biasData)
+		paramIndex += biasSize
+	}
+
+	return newNN
 }
 
 // TrainFull trains the neural network using full-batch gradient descent.
@@ -417,9 +729,14 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense) er
 // This method is suitable for smaller datasets where you want very stable
 // gradient updates, but may be slower and use more memory than mini-batch
 // training for larger datasets.
-func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epochs int) error {
+//
+// If gradCheckCfg is nil, gradient checking is disabled. Otherwise, gradient checking
+// is performed using the configuration specified in gradCheckCfg.
+func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epochs int, gradCheckCfg *GradCheckConfig) error {
 	for epoch := range epochs {
-		err := nn.trainBatch(trainImages, trainLabels) // Process entire dataset as one batch
+		epochStart := time.Now()
+
+		err := nn.trainBatch(trainImages, trainLabels, gradCheckCfg) // Process entire dataset as one batch
 		if err != nil {
 			return fmt.Errorf("training a batch: %w", err)
 		}
@@ -431,7 +748,8 @@ func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epo
 			continue
 		}
 
-		fmt.Printf("Epoch %d - Train Loss: %.6f\n", epoch+1, trainLoss)
+		epochDuration := time.Since(epochStart)
+		fmt.Printf("Epoch %d - Train Loss: %.6f (took %v)\n", epoch+1, trainLoss, epochDuration)
 	}
 
 	return nil
@@ -449,8 +767,11 @@ func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epo
 //   - batchSize: Number of samples to process before updating weights
 //   - validation: Optional validation data for monitoring generalization.
 //     Pass an empty ValidationData{} to skip validation monitoring.
-func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense, epochs, batchSize int, validation ValidationData) error {
+//   - gradCheckCfg: Optional gradient checking configuration.
+func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense, epochs, batchSize int, validation ValidationData, gradCheckCfg *GradCheckConfig) error {
 	for epoch := 0; epoch < epochs; epoch++ {
+		epochStart := time.Now()
+
 		shuffle(trainImages, trainLabels)
 
 		for i := 0; i < len(trainImages); i += batchSize {
@@ -462,7 +783,7 @@ func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense
 			miniBatchImages := trainImages[i:end]
 			miniBatchLabels := trainLabels[i:end]
 
-			err := nn.trainBatch(miniBatchImages, miniBatchLabels)
+			err := nn.trainBatch(miniBatchImages, miniBatchLabels, gradCheckCfg)
 			if err != nil {
 				return fmt.Errorf("training a batch: %w", err)
 			}
@@ -475,23 +796,82 @@ func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense
 			continue
 		}
 
+		epochDuration := time.Since(epochStart)
+
 		// Check if validation data is provided
 		if validation.IsEmpty() {
 			// No validation data - just show training loss
-			fmt.Printf("Epoch %d - Train Loss: %.6f\n", epoch+1, trainLoss)
+			fmt.Printf("Epoch %d - Train Loss: %.6f (took %v)\n", epoch+1, trainLoss, epochDuration)
 		} else {
 			// Calculate validation loss
 			valLoss, err := nn.Cost(validation.Images, validation.Labels)
 			if err != nil {
 				fmt.Printf("Error calculating validation loss: %v\n", err)
-				fmt.Printf("Epoch %d - Train Loss: %.6f\n", epoch+1, trainLoss)
+				fmt.Printf("Epoch %d - Train Loss: %.6f (took %v)\n", epoch+1, trainLoss, epochDuration)
 				continue
 			}
 
 			// Show both training and validation loss
-			fmt.Printf("Epoch %d - Train Loss: %.6f, Val Loss: %.6f\n", epoch+1, trainLoss, valLoss)
+			fmt.Printf("Epoch %d - Train Loss: %.6f, Val Loss: %.6f (took %v)\n", epoch+1, trainLoss, valLoss, epochDuration)
 		}
 	}
 
 	return nil
+}
+
+// paramCount returns the total number of parameters (weights + biases) across all trainable layers.
+func (nn *NeuralNetwork) paramCount() int {
+	total := 0
+	for _, layer := range nn.TrainableLayers {
+		r, c := layer.Weights.Dims()
+		total += r * c
+		total += layer.Biases.Len()
+	}
+	return total
+}
+
+// getParameterPointers returns pointers to all parameters in the same order as unroll().
+// This allows direct modification of parameters without copying.
+func (nn *NeuralNetwork) getParameterPointers() []*float64 {
+	var ptrs []*float64
+	for _, layer := range nn.TrainableLayers {
+		// Add pointers to weight matrix elements
+		weightData := layer.Weights.RawMatrix().Data
+		for i := range weightData {
+			ptrs = append(ptrs, &weightData[i])
+		}
+		// Add pointers to bias vector elements
+		biasData := layer.Biases.RawVector().Data
+		for i := range biasData {
+			ptrs = append(ptrs, &biasData[i])
+		}
+	}
+	return ptrs
+}
+
+// unroll flattens all neural network parameters (weights and biases) into a single vector.
+// Parameters are ordered from first hidden layer to output layer, with weights before biases
+// for each layer.
+//
+// Returns a vector containing all parameters concatenated in the following order:
+//   - Hidden layer 0: weights (row-major), then biases
+//   - Hidden layer 1: weights (row-major), then biases
+//   - ...
+//   - Output layer: weights (row-major), then biases
+func (nn *NeuralNetwork) unroll() *mat.VecDense {
+	allParams := make([]float64, 0, nn.paramCount())
+	for _, layer := range nn.TrainableLayers {
+		allParams = append(allParams, layer.Weights.RawMatrix().Data...)
+		allParams = append(allParams, layer.Biases.RawVector().Data...)
+	}
+	return mat.NewVecDense(len(allParams), allParams)
+}
+
+func (nn *NeuralNetwork) unrollGradients(weights []*mat.Dense, biases []*mat.VecDense) *mat.VecDense {
+	allComponents := make([]float64, 0, nn.paramCount())
+	for l := range len(nn.TrainableLayers) {
+		allComponents = append(allComponents, weights[l].RawMatrix().Data...)
+		allComponents = append(allComponents, biases[l].RawVector().Data...)
+	}
+	return mat.NewVecDense(len(allComponents), allComponents)
 }
