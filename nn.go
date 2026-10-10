@@ -75,7 +75,9 @@ type Coster interface {
 	// CostDerivative(yTrue, yPred []float64) []float64
 }
 
-// NewNeuralNetwork creates a new NeuralNetwork
+// NewNeuralNetwork creates a new NeuralNetwork. Inference supports any Activator;
+// training and Cost require Softmax (or a non-nil *Softmax) as the output activation
+// because they use categorical cross-entropy.
 func NewNeuralNetwork(inputSize int, hiddenLayers []LayerSpec, outputLayer LayerSpec, initBiases bool) *NeuralNetwork {
 	// Create TrainableLayer objects from LayerSpec
 	allLayerSpecs := append(hiddenLayers, outputLayer)
@@ -256,7 +258,31 @@ func (vd ValidationData) IsEmpty() bool {
 // 	}
 // }
 
+// validateOutputActivation checks the activation/loss pairing at the point of use,
+// since callers can change the exported TrainableLayers after construction.
+func (nn *NeuralNetwork) validateOutputActivation() error {
+	if len(nn.TrainableLayers) == 0 {
+		return fmt.Errorf("categorical cross-entropy requires a Softmax output layer; network has no output layer")
+	}
+
+	activation := nn.TrainableLayers[len(nn.TrainableLayers)-1].ActivationFunction
+	switch a := activation.(type) {
+	case Softmax:
+		return nil
+	case *Softmax:
+		if a != nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("categorical cross-entropy requires output activation Softmax or non-nil *Softmax; got %T", activation)
+}
+
+// Cost returns the mean categorical cross-entropy. It requires a Softmax output
+// activation and targets representing probability distributions (e.g. one-hot labels).
 func (nn *NeuralNetwork) Cost(inputs, expected []*mat.VecDense) (float64, error) {
+	if err := nn.validateOutputActivation(); err != nil {
+		return 0, err
+	}
 	if len(inputs) != len(expected) {
 		return 0, fmt.Errorf("inputs and expected arrays must have the same length")
 	}
@@ -342,11 +368,14 @@ func shuffle(data, labels []*mat.VecDense) {
 //   - trainLabels: Batch of training labels corresponding to the input data
 //
 // The batch can be any size from 1 (single sample) to the full dataset.
-// Returns immediately if the batch is empty.
+// Returns immediately if the batch is empty, after validating the output activation.
 //
 // If gradCheckCfg is nil, gradient checking is disabled. Otherwise, gradient checking
 // is performed using the configuration specified in gradCheckCfg.
 func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense, gradCheckCfg *GradCheckConfig) error {
+	if err := nn.validateOutputActivation(); err != nil {
+		return err
+	}
 	if len(trainImages) == 0 {
 		return nil
 	}
@@ -374,7 +403,8 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense, gr
 		result := nn.FeedForwardWithCapture(input)
 
 		// Compute output layer error
-		// Note that this is a special case when using Softmax + Cross-Entropy Loss.
+		// The validated Softmax + categorical cross-entropy pairing permits this
+		// simplification for target distributions whose entries sum to one.
 		// In this case, ∂L/∂z = a - y, where a is the output activation vector, and y is the correct/target training value.
 		outputLayerIndex := len(nn.TrainableLayers) - 1
 		outputError := mat.NewVecDense(nn.TrainableLayers[outputLayerIndex].Size, nil)
@@ -723,6 +753,7 @@ func (nn *NeuralNetwork) fromParams(params []float64) *NeuralNetwork {
 }
 
 // TrainFull trains the neural network using full-batch gradient descent.
+// It requires a Softmax output activation and probability-distribution targets.
 // The entire training dataset is processed as a single batch in each epoch,
 // computing gradients across all samples before updating weights once per epoch.
 //
@@ -733,6 +764,9 @@ func (nn *NeuralNetwork) fromParams(params []float64) *NeuralNetwork {
 // If gradCheckCfg is nil, gradient checking is disabled. Otherwise, gradient checking
 // is performed using the configuration specified in gradCheckCfg.
 func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epochs int, gradCheckCfg *GradCheckConfig) error {
+	if err := nn.validateOutputActivation(); err != nil {
+		return err
+	}
 	for epoch := range epochs {
 		epochStart := time.Now()
 
@@ -756,6 +790,7 @@ func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epo
 }
 
 // TrainMiniBatch trains the neural network using mini-batch gradient descent.
+// It requires a Softmax output activation and probability-distribution targets.
 // The training data is shuffled at the beginning of each epoch and split into
 // mini-batches of the specified size. Gradients are accumulated across each
 // mini-batch and averaged before applying weight updates.
@@ -769,6 +804,9 @@ func (nn *NeuralNetwork) TrainFull(trainImages, trainLabels []*mat.VecDense, epo
 //     Pass an empty ValidationData{} to skip validation monitoring.
 //   - gradCheckCfg: Optional gradient checking configuration.
 func (nn *NeuralNetwork) TrainMiniBatch(trainImages, trainLabels []*mat.VecDense, epochs, batchSize int, validation ValidationData, gradCheckCfg *GradCheckConfig) error {
+	if err := nn.validateOutputActivation(); err != nil {
+		return err
+	}
 	for epoch := 0; epoch < epochs; epoch++ {
 		epochStart := time.Now()
 
