@@ -324,33 +324,11 @@ func shuffle(data, labels []*mat.VecDense) {
 	}
 }
 
-// trainBatch performs a single training step on a batch of samples using
-// backpropagation with gradient accumulation. This is the core training
-// method used by both TrainFull and TrainMiniBatch.
-//
-// The method:
-//  1. Computes gradients for each sample in the batch via backpropagation
-//  2. Accumulates and averages gradients across all samples in the batch
-//  3. Applies the averaged gradients to update network weights and biases
-//
-// This approach ensures mathematically correct mini-batch gradient descent
-// where gradients are properly averaged before weight updates, leading to
-// more stable training compared to sample-by-sample updates.
-//
-// Parameters:
-//   - trainImages: Batch of training input data
-//   - trainLabels: Batch of training labels corresponding to the input data
-//
-// The batch can be any size from 1 (single sample) to the full dataset.
-// Returns immediately if the batch is empty.
-//
-// If gradCheckCfg is nil, gradient checking is disabled. Otherwise, gradient checking
-// is performed using the configuration specified in gradCheckCfg.
-func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense, gradCheckCfg *GradCheckConfig) error {
-	if len(trainImages) == 0 {
-		return nil
-	}
-
+// batchGradients runs forward and backward passes over every sample in the batch and
+// returns the per-layer weight and bias gradients averaged over the batch.
+// This is the gradient a single optimizer step is applied with; it is also what
+// the gradient checker and the cross-language cross-check compare against.
+func (nn *NeuralNetwork) batchGradients(trainImages, trainLabels []*mat.VecDense) ([]*mat.Dense, []*mat.VecDense, error) {
 	batchSize := len(trainImages)
 
 	// Initialize accumulated gradients
@@ -414,7 +392,7 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense, gr
 				// todo: this will panic if the layer has a nil ActivationDifferentiator. Consider returning an error instead.
 				activationDiff, ok := nn.TrainableLayers[l-1].ActivationFunction.(ActivationDifferentiator)
 				if !ok {
-					return fmt.Errorf("no ActivationDifferentiator defined on layer %d", l-1)
+					return nil, nil, fmt.Errorf("no ActivationDifferentiator defined on layer %d", l-1)
 				}
 
 				// Backprop step: delta_{l-1} = (W_l^T * delta_l) ⊙ σ'(z_{l-1})
@@ -446,6 +424,41 @@ func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense, gr
 	}
 	for l := range accumulatedGradBiases {
 		accumulatedGradBiases[l].ScaleVec(1.0/float64(batchSize), accumulatedGradBiases[l])
+	}
+
+	return accumulatedGradWeights, accumulatedGradBiases, nil
+}
+
+// trainBatch performs a single training step on a batch of samples using
+// backpropagation with gradient accumulation. This is the core training
+// method used by both TrainFull and TrainMiniBatch.
+//
+// The method:
+//  1. Computes gradients for each sample in the batch via backpropagation
+//  2. Accumulates and averages gradients across all samples in the batch
+//  3. Applies the averaged gradients to update network weights and biases
+//
+// This approach ensures mathematically correct mini-batch gradient descent
+// where gradients are properly averaged before weight updates, leading to
+// more stable training compared to sample-by-sample updates.
+//
+// Parameters:
+//   - trainImages: Batch of training input data
+//   - trainLabels: Batch of training labels corresponding to the input data
+//
+// The batch can be any size from 1 (single sample) to the full dataset.
+// Returns immediately if the batch is empty.
+//
+// If gradCheckCfg is nil, gradient checking is disabled. Otherwise, gradient checking
+// is performed using the configuration specified in gradCheckCfg.
+func (nn *NeuralNetwork) trainBatch(trainImages, trainLabels []*mat.VecDense, gradCheckCfg *GradCheckConfig) error {
+	if len(trainImages) == 0 {
+		return nil
+	}
+
+	accumulatedGradWeights, accumulatedGradBiases, err := nn.batchGradients(trainImages, trainLabels)
+	if err != nil {
+		return err
 	}
 
 	if gradCheckCfg != nil {
